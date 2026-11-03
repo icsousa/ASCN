@@ -1,7 +1,7 @@
-PWD /home/ivocs/Documentos/UMinho/MEI/ASCN/TP/docs
+PWD /home/ivocs/Documentos/UMinho/MEI/ASCN/ASCN/TP/docs
 INPUT /usr/share/texmf-dist/web2c/texmf.cnf
 INPUT /var/lib/texmf/web2c/pdftex/pdflatex.fmt
-INPUT /home/ivocs/Documentos/UMinho/MEI/ASCN/TP/docs/main.tex
+INPUT /home/ivocs/Documentos/UMinho/MEI/ASCN/ASCN/TP/docs/main.tex
 OUTPUT main.log
 INPUT /usr/share/texmf-dist/tex/latex/base/article.cls
 INPUT /usr/share/texmf-dist/tex/latex/base/article.cls

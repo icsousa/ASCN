@@ -123,15 +123,15 @@ Os dados persistentes ficam em dois volumes: \code{postgres\_data} (dados da BD)
 
 % =========================================================
 \section{Funcionalidades e APIs}
-\textbf{Funcionalidades.} Registo de garantias (produto, datas, preço, números de série, notas e
-garantias vitalícias); envio de comprovativos; \emph{tags}, pesquisa e filtros; registo de reclamações
-(\emph{claims}); painel de estado com estatísticas; importação e exportação em CSV; notificações de
-expiração; vários utilizadores, em que o primeiro registado fica administrador; e autenticação local
-ou por OIDC/SSO; integração opcional com o Paperless-ngx para guardar documentos.
+\textbf{Funcionalidades:} Registo de garantias (produto, datas, preço, números de série, notas e
+garantias vitalícias), envio de comprovativos, \emph{tags}, pesquisa e filtros, registo de reclamações
+(\emph{claims}), painel de estado com estatísticas, importação e exportação em CSV, notificações de
+expiração, vários utilizadores, em que o primeiro registado fica administrador, e autenticação local
+ou por OIDC/SSO e integração opcional com o Paperless-ngx para guardar documentos.
 
-\textbf{API.} O \emph{frontend} comunica com o \emph{backend} apenas por uma API REST com JSON, sob
+\textbf{API:} O \emph{frontend} comunica com o \emph{backend} apenas por uma API REST com JSON, sob
 \code{/api/}, com cerca de 80 rotas distribuídas por 7 \emph{blueprints} Flask (Tabela~\ref{tab:api}).
-A autenticação usa JWT: o \emph{login} (ou registo) devolve um \emph{token} assinado com a
+A autenticação usa JWT, o \emph{login} (ou registo) devolve um \emph{token} assinado com a
 \code{SECRET\_KEY} (HS256), que o cliente envia nos pedidos seguintes no cabeçalho
 \code{Authorization: Bearer <token>}.
 
@@ -162,7 +162,7 @@ Administração & \code{/api/admin/users}, \code{/settings}, \code{/audit-trail}
 \subsection{Potenciais gargalos}
 \begin{itemize}
   \item \textbf{Workers do Gunicorn:} no modo por omissão (\emph{optimized}) há apenas 2 \emph{workers}
-  \emph{gevent} (confirmado nos \emph{logs}; 4 no modo \emph{performance}, 1 no modo mais leve),
+  \emph{gevent} (confirmado nos \emph{logs}, 4 no modo \emph{performance}, 1 no modo mais leve),
   escolhidos para poupar memória. Os \emph{workers} gevent tratam vários pedidos em simultâneo
   enquanto esperam por I/O, mas o processamento em CPU de cada \emph{worker} é sequencial; com muitos
   clientes, a latência sobe.
@@ -171,7 +171,7 @@ Administração & \code{/api/admin/users}, \code{/settings}, \code{/audit-trail}
   máximo 8 consultas simultâneas à BD, enquanto cada \emph{worker} gevent aceita muitos pedidos ao mesmo
   tempo. Os pedidos em excesso ficam bloqueados à espera de uma ligação (ou falham), por isso este é,
   provavelmente, o primeiro limite a ser atingido.
-  \item \textbf{Base de dados:} é única e partilhada por todos os pedidos; listagens, pesquisas e
+  \item \textbf{Base de dados:} é única e partilhada por todos os pedidos, listagens, pesquisas e
   estatísticas sobre muitas garantias podem saturar o CPU e o I/O.
   \item \textbf{Uploads e downloads de ficheiros:} passam pelo Flask e pelo disco do volume, consumindo
   \emph{workers} e I/O durante mais tempo do que um pedido JSON.
@@ -182,10 +182,10 @@ Administração & \code{/api/admin/users}, \code{/settings}, \code{/audit-trail}
   \item \textbf{Instância única do PostgreSQL:} se falhar, toda a aplicação deixa de funcionar.
   \item \textbf{Instância única da aplicação:} Nginx, Flask e agendador estão no mesmo contentor; uma
   falha nesse contentor (ou no nó onde corre) torna a aplicação inacessível.
-  \item \textbf{Volumes:} os dados da BD e os \emph{uploads} estão num único disco; sem cópias de
+  \item \textbf{Volumes:} os dados da BD e os \emph{uploads} estão num único disco, sem cópias de
   segurança, a perda do disco é a perda dos dados.
   \item \textbf{\code{SECRET\_KEY}:} se não for fixa, é gerada ao acaso a cada arranque e todos os
-  \emph{tokens} deixam de ser válidos; com várias réplicas, todas têm de partilhar a mesma chave.
+  \emph{tokens} deixam de ser válidos, com várias réplicas, todas têm de partilhar a mesma chave.
 \end{itemize}
 
 % =========================================================
@@ -227,7 +227,7 @@ da VM de controlo no nó (\code{ssh-copy-id}). Com a \code{SECRET\_KEY} e a pass
   correria o agendador, com risco de concorrência nas migrações e notificações duplicadas.
   \item \textbf{Imagem com a \emph{tag} \code{latest}:} convém fixar uma versão para a instalação ser
   reprodutível.
-  \item \textbf{Playbooks base:} a estrutura obrigatória ainda não foi publicada; o plano pode ter de
+  \item \textbf{Playbooks base:} a estrutura obrigatória ainda não foi publicada, o plano pode ter de
   ser ajustado quando o for.
 \end{itemize}
 
