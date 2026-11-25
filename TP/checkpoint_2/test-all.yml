@@ -1,0 +1,75 @@
+---
+# 1st phase: test deployment and accessability to Warracker
+- name: "[Test 1] Deploy Warracker"
+  import_playbook: warracker-deploy.yml
+  tags: ["test1"]
+
+- name: "[Test 1] Test access to Warracker"
+  hosts: localhost
+  gather_facts: true
+  roles:
+    - { role: test_warracker/test_service, http_status_code: 200 }
+  tags: ["test1"]
+
+- name: "[Test 1] Create an account"
+  hosts: localhost
+  gather_facts: true
+  roles:
+    - { role: test_warracker/account_setup }
+  tags: ["test1"]
+
+# 2nd phase - test creation of a warranty
+- name: "[Test 2] - Create a new warranty"
+  hosts: localhost
+  gather_facts: true
+  roles:
+    - { role: test_warracker/warranty_creation }
+  tags: ["test2"]
+
+# 3rd phase - test undeploy and accessability to Warracker
+- name: "[Test 3] Undeploy Warracker (without deleting data)"
+  import_playbook: warracker-undeploy.yml
+  tags: ["test3"]
+
+- name: "[Test 3] Test access to Warracker (should fail)"
+  hosts: localhost
+  gather_facts: true
+  roles:
+    - { role: test_warracker/test_service, http_status_code: -1 }
+  tags: ["test3"]
+
+# 4th phase - test deployment with previous data
+- name: "[Test 4] Deploy Warracker (with previous data)"
+  import_playbook: warracker-deploy.yml
+  tags: ["test4"]
+
+- name: "[Test 4] - Get warranty information"
+  hosts: localhost
+  gather_facts: true
+  roles:
+    - { role: test_warracker/warranty_info, http_status_code: 200 }
+  tags: ["test4"]
+
+# 5th phase - test clean deployment
+- name: "[Test 5] Undeploy Warracker (deleting data)"
+  import_playbook: warracker-undeploy.yml
+  vars:
+    delete_data: "true"
+  tags: ["test5"]
+
+- name: "[Test 5] Deploy Warracker (with a clean start)"
+  import_playbook: warracker-deploy.yml
+  tags: ["test5"]
+
+- name: "[Test 5] - Get warranty information"
+  hosts: localhost
+  gather_facts: true
+  roles:
+    - { role: test_warracker/warranty_info, http_status_code: 401 }
+  tags: ["test5"]
+
+- name: "[Test 5] - Undeploy Warracker (deleting data)"
+  import_playbook: warracker-undeploy.yml
+  vars:
+    delete_data: "true"
+  tags: ["test5"]

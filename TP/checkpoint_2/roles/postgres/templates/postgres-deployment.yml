@@ -1,0 +1,52 @@
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: warrackerdb-deployment
+  namespace: "{{ namespace }}"
+  labels:
+    app: warrackerdb
+    tier: database
+spec:
+  replicas: 1
+  selector:
+    matchLabels:
+      app: warrackerdb
+  strategy:
+    type: Recreate        # volume RWO: o pod antigo tem de sair antes do novo entrar
+  template:
+    metadata:
+      labels:
+        app: warrackerdb
+        tier: database
+    spec:
+      containers:
+      - name: postgres
+        image: "{{ db_image }}"
+        env:
+        - name: POSTGRES_DB
+          value: "{{ db_name }}"
+        - name: POSTGRES_USER
+          value: "{{ db_user }}"
+        - name: POSTGRES_PASSWORD
+          valueFrom:
+            secretKeyRef:
+              name: warracker-secrets
+              key: db-password
+        # O disco do GKE traz uma pasta lost+found na raiz; o Postgres recusa
+        # inicializar numa pasta não vazia, por isso os dados vão para uma subpasta
+        - name: PGDATA
+          value: /var/lib/postgresql/data/pgdata
+        ports:
+        - containerPort: {{ db_port }}
+        readinessProbe:
+          exec:
+            command: ["sh", "-c", "pg_isready -U \"$POSTGRES_USER\" -d \"$POSTGRES_DB\""]
+          initialDelaySeconds: 5
+          periodSeconds: 5
+        volumeMounts:
+        - name: postgres-storage
+          mountPath: /var/lib/postgresql/data
+      volumes:
+      - name: postgres-storage
+        persistentVolumeClaim:
+          claimName: "{{ db_pvc_name }}"

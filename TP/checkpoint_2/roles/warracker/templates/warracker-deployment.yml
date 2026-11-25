@@ -1,0 +1,81 @@
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: warracker-deployment
+  namespace: "{{ namespace }}"
+  labels:
+    app: warracker
+    tier: webserver
+spec:
+  replicas: {{ warracker_replicas }}
+  selector:
+    matchLabels:
+      app: warracker
+  strategy:
+    type: Recreate        # o volume de uploads é RWO (só um nó de cada vez)
+  template:
+    metadata:
+      labels:
+        app: warracker
+        tier: webserver
+    spec:
+      # Espera pela BD antes de arrancar (substitui o depends_on do docker-compose)
+      initContainers:
+      - name: wait-for-db
+        image: "{{ db_image }}"
+        command: ["sh", "-c", "until pg_isready -h {{ db_host }} -p {{ db_port }}; do echo 'waiting for db'; sleep 2; done"]
+      containers:
+      - name: warracker
+        image: "{{ warracker_image }}:{{ warracker_tag }}"
+        env:
+        - name: DB_HOST
+          value: "{{ db_host }}"
+        - name: DB_PORT
+          value: "{{ db_port }}"
+        - name: DB_NAME
+          value: "{{ db_name }}"
+        - name: DB_USER
+          value: "{{ db_user }}"
+        - name: DB_PASSWORD
+          valueFrom:
+            secretKeyRef:
+              name: warracker-secrets
+              key: db-password
+        - name: SECRET_KEY        # fixa: senão é gerada ao acaso e perde-se com o pod
+          valueFrom:
+            secretKeyRef:
+              name: warracker-secrets
+              key: secret-key
+        - name: MAX_UPLOAD_MB
+          value: "{{ max_upload_mb }}"
+        - name: NGINX_MAX_BODY_SIZE_VALUE
+          value: "{{ max_upload_mb }}M"
+        - name: WARRACKER_MEMORY_MODE
+          value: "{{ warracker_memory_mode }}"
+        - name: PYTHONUNBUFFERED
+          value: "1"
+        ports:
+        - containerPort: {{ warracker_port }}
+        readinessProbe:           # só recebe tráfego quando a API responde
+          httpGet:
+            path: /api/health
+            port: {{ warracker_port }}
+          initialDelaySeconds: 15
+          periodSeconds: 5
+        livenessProbe:            # reinicia o contentor se deixar de responder
+          httpGet:
+            path: /api/health
+            port: {{ warracker_port }}
+          initialDelaySeconds: 90
+          periodSeconds: 15
+        resources:                # necessário para o autoscaler (Tarefa 2)
+          requests:
+            cpu: 250m
+            memory: 256Mi
+        volumeMounts:
+        - name: uploads
+          mountPath: /data/uploads
+      volumes:
+      - name: uploads
+        persistentVolumeClaim:
+          claimName: "{{ uploads_pvc_name }}"

@@ -1,0 +1,119 @@
+# -*- mode: ruby -*-
+# vi: set ft=ruby :
+#
+# VM de controlo para o Checkpoint 2 (amd64).
+# Replica o ambiente da VM de teste dos docentes (Ansible 9.2.0 / ansible-core 2.16.3 e venv
+# /home/vagrant/.checkpoints) e acrescenta o gcloud, o kubectl e o gke-gcloud-auth-plugin.
+#
+#   vagrant up        # cria e aprovisiona a VM (primeira vez: ~5-10 min)
+#   vagrant ssh       # entra na VM; o projeto está em ~/tp
+#   vagrant halt      # desliga a VM
+#   vagrant destroy   # apaga a VM
+#
+# Pastas partilhadas:
+#   ..                      -> /home/vagrant/tp   (este projeto, editável dos dois lados)
+#   ~/.ascn-gcp (opcional)  -> /home/vagrant/gcp  (chave JSON da conta de serviço, FORA do repo)
+
+ROOT_DIR   = File.expand_path("..", __dir__)                        # checkpoint_2/
+
+# Procura uma pasta subindo a partir daqui (funciona onde quer que o checkpoint_2 esteja)
+def find_up(rel)
+  dir = __dir__
+  loop do
+    cand = File.join(dir, rel)
+    return cand if File.exist?(cand)
+    parent = File.dirname(dir)
+    abort "Vagrantfile: não encontrei '#{rel}' em nenhuma pasta acima de #{__dir__}" if parent == dir
+    dir = parent
+  end
+end
+
+BOX_PATH   = find_up(File.join("00", "ubuntu-24.04-amd.box"))       # box amd64 do Guião 0
+COURSE_DIR = find_up("TP26-27").then { |d| File.directory?(File.join(d, "codebase")) ? d : find_up(File.join("TP", "TP26-27")) }  # clone do ASCN-UM/TP26-27
+GCP_DIR    = File.expand_path("~/.ascn-gcp")                        # chave JSON (opcional)
+
+Vagrant.configure("2") do |config|
+  config.vm.box = "local-ubuntu-24.04"
+  config.vm.box_url = "file://#{BOX_PATH}"
+
+  config.vm.provider "virtualbox" do |vb|
+    vb.name = "ascn-cp2"
+    vb.memory = 2048
+    vb.cpus = 2
+  end
+
+  config.vm.define :cp2 do |cp|
+    cp.vm.hostname = "ascn-cp2"
+
+    # Projeto partilhado com o host (o deploy grava app_ip/app_port em inventory/gcp.yml)
+    cp.vm.synced_folder ".", "/vagrant", disabled: true
+    cp.vm.synced_folder ROOT_DIR, "/home/vagrant/tp"
+    if File.directory?(GCP_DIR)
+      cp.vm.synced_folder GCP_DIR, "/home/vagrant/gcp"
+    end
+
+    cp.vm.provision :shell, privileged: true, inline: $provision
+
+    # Mesmo layout da VM dos docentes: ~/checkpoint.sh e ~/codebase (codebase original)
+    cp.vm.provision :file, source: File.join(COURSE_DIR, "checkpoints", "checkpoint.sh"), destination: "~/checkpoint.sh"
+    cp.vm.provision :file, source: File.join(COURSE_DIR, "codebase"), destination: "~/codebase"
+    cp.vm.provision :shell, privileged: false, inline: "chmod +x ~/checkpoint.sh"
+  end
+end
+
+$provision = <<-SHELL
+  set -e
+  export DEBIAN_FRONTEND=noninteractive
+
+  echo "[1] Pacotes base"
+  apt-get update -y
+  apt-get install -y curl apt-transport-https ca-certificates gnupg python3-pip python3.12-venv python3-kubernetes
+
+  echo "[2] Ansible (mesmas versões da VM de teste dos docentes)"
+  pip install ansible==9.2.0 ansible-core==2.16.3 --break-system-packages --root-user-action=ignore
+
+  echo "[3] Python venv usado como ansible_python_interpreter"
+  if [ ! -d /home/vagrant/.checkpoints ]; then
+    python3 -m venv /home/vagrant/.checkpoints
+    echo "source /home/vagrant/.checkpoints/bin/activate" >> /home/vagrant/.bashrc
+  fi
+  /home/vagrant/.checkpoints/bin/pip install -q kubernetes requests google-auth
+  chown -R vagrant:vagrant /home/vagrant/.checkpoints
+
+  echo "[4] Google Cloud CLI, kubectl e gke-gcloud-auth-plugin"
+  if [ ! -f /usr/share/keyrings/cloud.google.gpg ]; then
+    curl -fsSL https://packages.cloud.google.com/apt/doc/apt-key.gpg | gpg --dearmor -o /usr/share/keyrings/cloud.google.gpg
+    echo "deb [signed-by=/usr/share/keyrings/cloud.google.gpg] https://packages.cloud.google.com/apt cloud-sdk main" > /etc/apt/sources.list.d/google-cloud-sdk.list
+    apt-get update -y
+  fi
+  apt-get install -y google-cloud-cli kubectl google-cloud-cli-gke-gcloud-auth-plugin
+
+  echo "[5] Atalho tp-play"
+  cat > /usr/local/bin/tp-play <<'EOF'
+#!/bin/bash
+# Uso: tp-play <playbook.yml> [argumentos extra do ansible-playbook]
+# Corre o playbook a partir de ~/tp com o interpretador Python certo.
+# Se a chave JSON indicada em gcp_cred_file não existir, usa o login do gcloud
+# (gcloud auth application-default login) passando -e gcp_auth_kind=application,
+# sem alterar o inventário.
+set -e
+cd /home/vagrant/tp
+if [ -z "$(gcloud config get-value account 2>/dev/null)" ]; then
+  echo ">> O gcloud não tem conta ativa (os roles do cluster usam o CLI). Corre primeiro:"
+  echo "   gcloud auth login --no-launch-browser && gcloud config set project <gcp_project>"
+  exit 1
+fi
+KEY=$(grep -E '^\\s*gcp_cred_file:' inventory/gcp.yml | awk '{print $2}' | tr -d '"')
+EXTRA=()
+if [ ! -f "$KEY" ]; then
+  echo ">> Sem chave em '$KEY': a usar as credenciais do gcloud (application default)."
+  # gcp_cred_file tem de ser null: os módulos gcp recusam service_account_file com auth_kind=application
+  EXTRA+=(-e gcp_auth_kind=application -e '{"gcp_cred_file": null}')
+fi
+exec ansible-playbook -i inventory/gcp.yml "$@" \\
+  -e ansible_python_interpreter=/home/vagrant/.checkpoints/bin/python3 "${EXTRA[@]}"
+EOF
+  chmod +x /usr/local/bin/tp-play
+
+  echo "Pronto. Faz 'vagrant ssh' e segue o README.md do checkpoint_2."
+SHELL

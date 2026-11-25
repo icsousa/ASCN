@@ -1,0 +1,65 @@
+---
+- name: Create a PVC for the uploaded files
+  kubernetes.core.k8s:
+    state: present
+    definition: "{{ lookup('template', 'warracker-pvc.yml') | from_yaml }}"
+
+# wait: true espera que o rollout termine (pods prontos, i.e. /api/health a responder)
+- name: Create a Deployment for Warracker
+  kubernetes.core.k8s:
+    state: present
+    definition: "{{ lookup('template', 'warracker-deployment.yml') | from_yaml }}"
+    wait: true
+    wait_timeout: 600
+
+- name: Create a LoadBalancer Service for Warracker
+  kubernetes.core.k8s:
+    state: present
+    definition: "{{ lookup('template', 'warracker-service.yml') | from_yaml }}"
+
+# O GKE demora 1-2 minutos a atribuir o IP público ao LoadBalancer
+- name: Wait for the external IP of the LoadBalancer
+  kubernetes.core.k8s_info:
+    api_version: v1
+    kind: Service
+    name: warracker-service
+    namespace: "{{ namespace }}"
+  register: warracker_svc
+  until: >-
+    warracker_svc.resources | length > 0 and
+    (warracker_svc.resources[0].status.loadBalancer.ingress | default([]) | length) > 0
+  retries: 30
+  delay: 10
+
+- name: Save the external IP and port
+  ansible.builtin.set_fact:
+    app_ip: "{{ warracker_svc.resources[0].status.loadBalancer.ingress[0].ip }}"
+    app_port: "{{ warracker_service_port }}"
+
+# Obrigatório (Requisitos de Desenvolvimento): app_ip e app_port têm de ficar
+# gravados no inventário, não basta o set_fact.
+- name: Update app_ip and app_port in the inventory file
+  ansible.builtin.lineinfile:
+    path: "{{ ansible_inventory_sources | first | default(playbook_dir ~ '/inventory/gcp.yml') }}"
+    regexp: '^(\s*){{ item.key }}:.*$'
+    line: '\1{{ item.key }}: {{ item.value }}'
+    backrefs: true
+  loop:
+    - { key: app_ip, value: '"{{ app_ip }}"' }
+    - { key: app_port, value: "{{ app_port }}" }
+
+- name: Refresh inventory
+  ansible.builtin.meta: refresh_inventory
+
+- name: Check that Warracker answers from the outside
+  ansible.builtin.uri:
+    url: "http://{{ app_ip }}:{{ app_port }}/api/health"
+    status_code: 200
+  register: health
+  until: health.status == 200
+  retries: 30
+  delay: 10
+
+- name: Show the application URL
+  ansible.builtin.debug:
+    msg: "Warracker disponível em http://{{ app_ip }}:{{ app_port }}"

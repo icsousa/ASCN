@@ -1,0 +1,17 @@
+apiVersion: v1
+kind: PersistentVolumeClaim
+metadata:
+  name: "{{ uploads_pvc_name }}"
+  namespace: "{{ namespace }}"
+  labels:
+    app: warracker
+    tier: webserver
+spec:
+{% if storage_class %}
+  storageClassName: "{{ storage_class }}"
+{% endif %}
+  accessModes:
+  - ReadWriteOnce
+  resources:
+    requests:
+      storage: "{{ uploads_storage }}"

@@ -1,0 +1,38 @@
+---
+- name: Refresh inventory
+  ansible.builtin.meta: refresh_inventory
+
+- name: Task 0 - Check access to App (GET /api/health should return 200)
+  ansible.builtin.uri:
+    url: "http://{{ app_ip }}:{{ app_port }}/api/health"
+    method: GET
+    status_code: 200
+  register: result
+  until: result.status == 200
+  retries: 10
+  delay: 20
+  tags: ["test_warranty_info"]
+
+# With a clean database the user of [Test 1] no longer exists, so the token
+# stored in the inventory is rejected with a 401.
+- name: Task 1 - Get the warranties of the user
+  ansible.builtin.uri:
+    url: "http://{{ app_ip }}:{{ app_port }}/api/warranties"
+    method: GET
+    headers:
+      Authorization: "Bearer {{ app_admin_token }}"
+      Accept: "application/json"
+    return_content: true
+    status_code: "{{ http_status_code }}"
+  register: get_warranties_response
+
+- name: Show warranty information
+  ansible.builtin.debug:
+    var: get_warranties_response
+
+- name: Check that the warranty created in [Test 2] is still there
+  ansible.builtin.assert:
+    that:
+      - get_warranties_response.json | selectattr('id', 'equalto', app_warranty_id | int) | list | length == 1
+    fail_msg: "Warranty {{ app_warranty_id }} was lost across the redeployment"
+  when: http_status_code | int == 200

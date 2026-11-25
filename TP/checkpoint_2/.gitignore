@@ -1,0 +1,7 @@
+# Credenciais: nunca no repositório
+*.json
+.vault_pass
+
+# Vagrant e resultados dos testes
+.vagrant/
+results/

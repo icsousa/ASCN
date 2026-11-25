@@ -1,0 +1,29 @@
+# Variáveis da aplicação (as variáveis gcp_* e de teste ficam em inventory/gcp.yml)
+
+# ---------- Geral ----------
+namespace: default
+
+# StorageClass própria: o checkpoint.sh dos docentes faz "kubectl delete sc --all",
+# por isso não dependemos da StorageClass por omissão do GKE.
+storage_class: warracker-sc
+storage_disk_type: pd-balanced
+
+# ---------- PostgreSQL ----------
+db_image: postgres:15-alpine
+db_host: warrackerdb          # nome do Service = DNS interno usado pelo Warracker
+db_port: 5432
+db_name: warranty_db
+db_user: warranty_user
+db_pvc_name: postgres-pvc
+db_storage: 10Gi              # 10Gi = tamanho mínimo de um disco pd-balanced
+
+# ---------- Warracker ----------
+warracker_image: ghcr.io/sassanix/warracker/main
+warracker_tag: "1.0.7"        # versão fixa para a instalação ser reprodutível
+warracker_replicas: 1
+warracker_port: 80            # porta do Nginx dentro do contentor
+warracker_service_port: 80    # porta pública do LoadBalancer
+warracker_memory_mode: optimized   # optimized (2 workers) | ultra-light (1) | performance (4)
+uploads_pvc_name: warracker-uploads-pvc
+uploads_storage: 10Gi
+max_upload_mb: 32

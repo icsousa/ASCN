@@ -1,0 +1,41 @@
+---
+# Playbook to undeploy Warracker and its components
+# Por omissão MANTÉM os dados (PVCs e Secret), para o deploy seguinte os reaproveitar.
+# Para apagar tudo: ansible-playbook -i inventory/gcp.yml warracker-undeploy.yml -e delete_data=true
+- name: Undeploy Warracker from GKE
+  hosts: localhost
+  gather_facts: false
+  tasks:
+    - name: Delete Warracker and PostgreSQL Services and Deployments
+      kubernetes.core.k8s:
+        state: absent
+        api_version: "{{ item.api }}"
+        kind: "{{ item.kind }}"
+        name: "{{ item.name }}"
+        namespace: "{{ namespace }}"
+        delete_options:
+          propagationPolicy: Foreground   # espera que os pods terminem (liberta os discos)
+        wait: true
+        wait_timeout: 300
+      loop:
+        - { api: v1, kind: Service, name: warracker-service }
+        - { api: apps/v1, kind: Deployment, name: warracker-deployment }
+        - { api: v1, kind: Service, name: "{{ db_host }}" }
+        - { api: apps/v1, kind: Deployment, name: warrackerdb-deployment }
+
+    - name: Delete persistent data (PVCs, Secret and StorageClass)
+      kubernetes.core.k8s:
+        state: absent
+        api_version: "{{ item.api }}"
+        kind: "{{ item.kind }}"
+        name: "{{ item.name }}"
+        namespace: "{{ namespace }}"
+        wait: true
+        wait_timeout: 300
+      loop:
+        - { api: v1, kind: PersistentVolumeClaim, name: "{{ uploads_pvc_name }}" }
+        - { api: v1, kind: PersistentVolumeClaim, name: "{{ db_pvc_name }}" }
+        - { api: v1, kind: Secret, name: warracker-secrets }
+        - { api: storage.k8s.io/v1, kind: StorageClass, name: "{{ storage_class }}" }
+      # default(false): o test-all.yml passa delete_data: "true" como string
+      when: delete_data | default(false) | bool
