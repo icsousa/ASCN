@@ -1,0 +1,61 @@
+# Variáveis da aplicação (as variáveis gcp_* e de teste ficam em inventory/gcp.yml)
+
+# ---------- Geral ----------
+namespace: default
+
+# StorageClass própria: o checkpoint.sh dos docentes faz "kubectl delete sc --all",
+# por isso não dependemos da StorageClass por omissão do GKE.
+storage_class: warracker-sc
+storage_disk_type: pd-balanced
+
+# ---------- PostgreSQL ----------
+db_image: postgres:15-alpine
+db_host: warrackerdb          # nome do Service = DNS interno usado pelo Warracker
+db_port: 5432
+db_name: warranty_db
+db_user: warranty_user
+db_pvc_name: postgres-pvc
+db_storage: 10Gi              # 10Gi = tamanho mínimo de um disco pd-balanced
+
+# ---------- Warracker ----------
+warracker_image: ghcr.io/sassanix/warracker/main
+warracker_tag: "1.0.7"        # versão fixa para a instalação ser reprodutível
+warracker_replicas: 1
+warracker_port: 80            # porta do Nginx dentro do contentor
+warracker_service_port: 80    # porta pública do LoadBalancer
+warracker_memory_mode: optimized   # optimized (2 workers) | ultra-light (1) | performance (4)
+uploads_pvc_name: warracker-uploads-pvc
+uploads_storage: 10Gi
+max_upload_mb: 32
+
+# Recursos do contentor do Warracker (iguais nos dois modos, para a comparação ser justa).
+# O request é a base do autoscaler (percentagem de CPU); o limit fixa a capacidade de cada réplica.
+warracker_cpu_request: 250m
+warracker_cpu_limit: "1"
+warracker_mem_request: 256Mi
+warracker_mem_limit: 768Mi
+
+# ---------- Tarefa 2: otimização do servidor aplicacional ----------
+# false = instalação base (1 réplica, uploads num disco RWO)
+# true  = várias réplicas do Warracker com HorizontalPodAutoscaler, PodDisruptionBudget,
+#         antiafinidade entre nós e uploads partilhados por NFS (ReadWriteMany).
+# Mudar de modo: warracker-undeploy.yml (sem delete_data) e depois warracker-deploy.yml -e warracker_ha=true
+warracker_ha: false
+warracker_hpa_min: 2
+warracker_hpa_max: 5            # 5 réplicas x 2 workers x 4 ligações = 40 < max_connections (100) do Postgres
+warracker_hpa_cpu_target: 70    # % do CPU pedido (request)
+
+# Servidor NFS dentro do cluster: exporta o disco dos uploads para todas as réplicas
+nfs_image: itsthenetwork/nfs-server-alpine:12   # a volume-nfs:0.8 do Kubernetes usa um formato que o containerd 2.1 já não aceita
+nfs_service: warracker-nfs
+uploads_shared_pvc_name: warracker-uploads-shared
+uploads_shared_pv_name: warracker-uploads-nfs-pv
+
+# ---------- PostgreSQL: recursos ----------
+db_cpu_request: 250m
+db_mem_request: 256Mi
+
+# ---------- Monitorização (Cloud Monitoring) ----------
+gke_cluster_name: ascn-cluster          # nome usado pelo role gke_cluster_create dos docentes
+monitoring_dashboard_name: "Warracker - Grupo 48"
+monitoring_uptime_name: "Warracker /api/health"

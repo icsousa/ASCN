@@ -1,0 +1,26 @@
+---
+# StorageClass usada pelos PVCs da BD e dos uploads.
+# Usa o driver CSI de discos persistentes do GKE; se não existir no cluster,
+# recorre ao provisioner antigo (in-tree).
+- name: Check if the GCE Persistent Disk CSI driver is installed
+  kubernetes.core.k8s_info:
+    api_version: storage.k8s.io/v1
+    kind: CSIDriver
+    name: pd.csi.storage.gke.io
+  register: pd_csi_driver
+
+- name: Create the StorageClass for Warracker
+  kubernetes.core.k8s:
+    state: present
+    definition:
+      apiVersion: storage.k8s.io/v1
+      kind: StorageClass
+      metadata:
+        name: "{{ storage_class }}"
+      provisioner: "{{ 'pd.csi.storage.gke.io' if pd_csi_driver.resources | length > 0 else 'kubernetes.io/gce-pd' }}"
+      parameters:
+        type: "{{ storage_disk_type }}"
+      # Delete: o disco só é apagado quando o PVC é apagado (undeploy com delete_data=true)
+      reclaimPolicy: Delete
+      volumeBindingMode: WaitForFirstConsumer
+      allowVolumeExpansion: true

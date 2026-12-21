@@ -1,0 +1,54 @@
+# Secret com a password da BD e a SECRET_KEY dos JWT.
+# Só é criado se ainda não existir: assim a SECRET_KEY mantém-se entre deploys
+# e os tokens dos utilizadores continuam válidos.
+- name: Check if the application Secret already exists
+  kubernetes.core.k8s_info:
+    kind: Secret
+    name: warracker-secrets
+    namespace: "{{ namespace }}"
+  register: existing_secret
+
+- name: Create the application Secret
+  kubernetes.core.k8s:
+    state: present
+    definition:
+      apiVersion: v1
+      kind: Secret
+      metadata:
+        name: warracker-secrets
+        namespace: "{{ namespace }}"
+      type: Opaque
+      stringData:
+        db-password: "{{ lookup('password', '/dev/null length=24 chars=ascii_letters,digits') }}"
+        secret-key: "{{ lookup('password', '/dev/null length=64 chars=hexdigits') }}"
+  when: existing_secret.resources | length == 0
+
+- name: Create a PVC for PostgreSQL
+  kubernetes.core.k8s:
+    state: present
+    definition: "{{ lookup('template', 'postgres-pvc.yml') | from_yaml }}"
+
+- name: Create a Deployment for PostgreSQL
+  kubernetes.core.k8s:
+    state: present
+    definition: "{{ lookup('template', 'postgres-deployment.yml') | from_yaml }}"
+    wait: true
+    wait_timeout: 300
+
+- name: Create a Service for PostgreSQL
+  kubernetes.core.k8s:
+    state: present
+    definition: "{{ lookup('template', 'postgres-service.yml') | from_yaml }}"
+
+- name: Wait until PostgreSQL is ready to accept connections
+  kubernetes.core.k8s_info:
+    kind: Pod
+    namespace: "{{ namespace }}"
+    label_selectors:
+      - app=warrackerdb
+    wait: true
+    wait_condition:
+      type: Ready
+      status: "True"
+    wait_sleep: 5
+    wait_timeout: 300

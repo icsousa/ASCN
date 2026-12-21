@@ -1,0 +1,13 @@
+---
+# Playbook do teste de resiliência (Tarefa 2): apaga uma réplica do Warracker
+# a meio de uma carga constante e mede os pedidos que falham.
+#   ansible-playbook -i inventory/gcp.yml warracker-failover.yml                  # cenário base
+#   ansible-playbook -i inventory/gcp.yml warracker-failover.yml -e warracker_ha=true
+- name: Failover test for Warracker
+  hosts: localhost
+  gather_facts: false
+  tasks:
+    - name: Run the failover test
+      ansible.builtin.include_role:
+        name: loadtest
+        tasks_from: failover

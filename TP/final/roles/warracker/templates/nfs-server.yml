@@ -1,0 +1,65 @@
+# Servidor NFS (NFSv4, imagem itsthenetwork/nfs-server-alpine) que exporta o disco dos
+# uploads. O disco do GKE só pode ser montado num nó (RWO); por NFS fica acessível
+# em leitura/escrita a todas as réplicas do Warracker, em qualquer nó (RWX).
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: "{{ nfs_service }}"
+  namespace: "{{ namespace }}"
+  labels:
+    app: "{{ nfs_service }}"
+    tier: storage
+spec:
+  replicas: 1
+  strategy:
+    type: Recreate        # o disco é RWO
+  selector:
+    matchLabels:
+      app: "{{ nfs_service }}"
+  template:
+    metadata:
+      labels:
+        app: "{{ nfs_service }}"
+        tier: storage
+    spec:
+      containers:
+      - name: nfs-server
+        image: "{{ nfs_image }}"
+        securityContext:
+          privileged: true    # o nfsd corre no kernel do nó
+        env:
+        - name: SHARED_DIRECTORY   # exportada como raiz NFSv4 ("/")
+          value: /exports
+        ports:
+        - { name: nfs, containerPort: 2049 }
+        readinessProbe:
+          tcpSocket:
+            port: 2049
+          initialDelaySeconds: 5
+          periodSeconds: 5
+        resources:
+          requests:
+            cpu: 50m
+            memory: 64Mi
+        volumeMounts:
+        - name: uploads
+          mountPath: /exports
+      volumes:
+      - name: uploads
+        persistentVolumeClaim:
+          claimName: "{{ uploads_pvc_name }}"
+---
+apiVersion: v1
+kind: Service
+metadata:
+  name: "{{ nfs_service }}"
+  namespace: "{{ namespace }}"
+  labels:
+    app: "{{ nfs_service }}"
+    tier: storage
+spec:
+  type: ClusterIP
+  selector:
+    app: "{{ nfs_service }}"
+  ports:
+  - { name: nfs, port: 2049 }

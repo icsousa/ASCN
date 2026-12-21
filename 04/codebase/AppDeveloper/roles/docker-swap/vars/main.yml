@@ -1,0 +1,5 @@
+docker_build_dir: /tmp/swap
+swap_image: swap:latest
+swap_container: swap
+swap_port: 8000
+swap_seed: "true"

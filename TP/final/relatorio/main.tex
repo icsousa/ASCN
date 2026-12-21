@@ -1,0 +1,409 @@
+\documentclass[11pt,a4paper]{article}
+
+% ---------- Pacotes ----------
+\usepackage[utf8]{inputenc}
+\usepackage[T1]{fontenc}
+\usepackage[portuguese]{babel}
+\usepackage[margin=2.2cm]{geometry}
+\usepackage{lmodern}
+\usepackage{booktabs}
+\usepackage{tabularx}
+\usepackage{enumitem}
+\usepackage{xcolor}
+\usepackage{graphicx}
+\usepackage{subcaption}
+\usepackage{float}
+\usepackage{tikz}
+\usetikzlibrary{positioning,fit,arrows.meta,shapes.geometric}
+\usepackage[hidelinks]{hyperref}
+
+\setlist{nosep,leftmargin=*}
+\setlength{\parskip}{3pt}
+\newcommand{\code}[1]{\texttt{#1}}
+
+\newcommand{\grupo}{Grupo 48}
+
+\begin{document}
+\sloppy
+
+% ---------- Capa ----------
+\pagenumbering{Alph}
+\begin{titlepage}
+  \centering
+  \vspace*{2cm}
+  {\Large Universidade do Minho\par}
+  {\large Aplicações e Serviços de Computação em Nuvem\par}
+  \vspace{3cm}
+  {\Huge\bfseries Trabalho Prático\par}
+  \vspace{0.5cm}
+  {\LARGE Relatório Final\par}
+  \vspace{0.5cm}
+  {\large Aplicação Warracker no Google Kubernetes Engine\par}
+  \vfill
+  {\Large \grupo\par}
+  \vspace{0.8cm}
+  \begin{tabular}{ll}
+    Duarte Pinto Bravo - pg63951 \\
+    Ivo Costa Sousa - pg63976 \\
+    João Afonso Almeida Sousa - pg62405 \\
+    Ricardo Eusebio Cerqueira - pg64022 \\
+    Tiago Gonçalves Melo - pg65445 \\
+  \end{tabular}
+  \vspace{2cm}
+
+  {\large Dezembro de 2026\par}
+\end{titlepage}
+
+\pagenumbering{roman}
+\tableofcontents
+\newpage
+\pagenumbering{arabic}
+
+% =========================================================
+\section{Introdução}
+Este relatório descreve a instalação, configuração, monitorização e avaliação automáticas da aplicação
+Warracker no Google Kubernetes Engine (GKE), feitas a partir de playbooks Ansible. A
+Secção~\ref{sec:arq} resume a arquitetura e a API da aplicação. A Secção~\ref{sec:inst} apresenta a
+abordagem de instalação, que corresponde à Tarefa~1. As Secções~\ref{sec:analise} a~\ref{sec:resultados} respondem às
+questões da Tarefa~2, gargalos e pontos únicos de falha da instalação base, a otimização escolhida, as
+ferramentas de monitorização e de avaliação, e os resultados experimentais. A
+Secção~\ref{sec:reflexao} faz a reflexão final, que inclui os desvios face ao plano do Checkpoint~1.
+
+% =========================================================
+\section{Arquitetura, componentes e API}\label{sec:arq}
+O Warracker é uma aplicação web \emph{open-source} para gerir garantias de produtos. Permite registar
+as datas, os preços e os números de série de cada produto, guardar os comprovativos, organizar as
+garantias com \emph{tags}, registar reclamações e receber notificações quando uma garantia está a expirar. Logicamente,
+tem os quatro componentes da Figura~\ref{fig:arq}, independentemente da forma como é distribuído:
+\begin{itemize}
+  \item \textbf{\emph{Frontend}}: páginas HTML, CSS e JavaScript estáticas, sem passo de compilação, servidas
+  pelo \textbf{Nginx}, que também é \emph{reverse proxy} para a API.
+  \item \textbf{Servidor aplicacional}: \emph{backend} Flask servido pelo \textbf{Gunicorn} com
+  \emph{workers} \emph{gevent}, que são 2 no modo por omissão, \emph{optimized}. Implementa a API REST,
+  com cerca de 80 rotas distribuídas por 7 \emph{blueprints}: autenticação, OIDC, garantias, \emph{tags},
+  estatísticas, ficheiros e administração. A autenticação é por JWT assinado com a \code{SECRET\_KEY} e as passwords são
+  guardadas com \textbf{bcrypt}. Cada \emph{worker} tem um \emph{pool} de 1 a 4 ligações à base de dados.
+  \item \textbf{Agendador APScheduler}: corre dentro do primeiro \emph{worker} do Gunicorn, o que tem
+  \code{GUNICORN\_WORKER\_ID=0}, e a cada 2 minutos procura garantias a expirar e envia as notificações
+  por email ou Apprise. Evita repetições com uma tabela \code{notification\_log} na base de
+  dados e com um dicionário em memória.
+  \item \textbf{Base de dados}: PostgreSQL 15, com utilizadores, garantias, \emph{tags}, preferências e
+  configurações. As migrações do esquema são aplicadas no arranque do servidor aplicacional.
+\end{itemize}
+Os comprovativos enviados pelos utilizadores, como faturas, manuais e fotografias, são guardados em disco, na
+pasta \code{/data/uploads}, e servidos pela rota autenticada \code{/api/secure-file/<nome>}.
+
+A distribuição oficial é apenas o veículo de instalação e é independente da arquitetura. Junta o Nginx, o
+Gunicorn, o agendador e um \code{cron} num único contentor gerido pelo \emph{supervisord}, e a base de
+dados num segundo contentor. Como o enunciado proíbe alterar o código, mantivemos esta imagem. A
+consequência é que o \emph{frontend}, a API e o agendador só podem ser replicados em conjunto.
+
+\begin{figure}[h]
+\centering
+\begin{tikzpicture}[
+  box/.style={draw,rounded corners,minimum height=7mm,inner sep=4pt,font=\small},
+  vol/.style={draw,cylinder,shape border rotate=90,aspect=0.25,minimum height=9mm,minimum width=14mm,font=\scriptsize,align=center},
+  >={Stealth}]
+  \node[box] (user) {Cliente HTTP};
+  \node[box,right=10mm of user] (nginx) {Nginx (\emph{frontend})};
+  \node[box,right=8mm of nginx] (gun) {Gunicorn + Flask (API)};
+  \node[box,below=5mm of gun] (sch) {APScheduler};
+  \node[box,right=12mm of gun] (db) {PostgreSQL 15};
+  \node[vol,below=6mm of db] (vdb) {dados\\BD};
+  \node[vol,below=6mm of nginx] (vup) {\emph{uploads}};
+  \draw[->] (user) -- (nginx);
+  \draw[->] (nginx) -- node[above,font=\scriptsize]{/api} (gun);
+  \draw[->] (gun) -- (db);
+  \draw[->] (sch.east) -| (db.south west);
+  \draw (db) -- (vdb);
+  \draw (gun.south west) -- (vup);
+\end{tikzpicture}
+\caption{Componentes lógicos do Warracker.}
+\label{fig:arq}
+\end{figure}
+
+% =========================================================
+\section{Instalação e configuração automática}\label{sec:inst}
+Usámos os playbooks e a estrutura fornecidos pela equipa docente, com três \emph{roles} próprios
+chamados pelo \code{warracker-deploy.yml}, todos com o módulo \code{kubernetes.core.k8s}:
+\begin{itemize}
+  \item \textbf{\code{storage}}: \emph{StorageClass} própria, \code{warracker-sc}, com discos
+  \code{pd-balanced} e \code{WaitForFirstConsumer}, porque o script de avaliação apaga todas as
+  \emph{StorageClasses} do cluster antes dos testes.
+  \item \textbf{\code{postgres}}: \emph{Secret} com a password da BD e a \code{SECRET\_KEY}, gerados
+  aleatoriamente só se ainda não existirem, PVC de 10\,GiB, \emph{Deployment} com
+  \emph{readiness probe} \code{pg\_isready} e \emph{Service} \code{ClusterIP}.
+  \item \textbf{\code{warracker}}: PVC para os \emph{uploads}, \emph{Deployment} com a imagem oficial
+  fixada na versão 1.0.7, \emph{initContainer} que espera pela BD e substitui o \code{depends\_on},
+  \emph{probes} sobre \code{/api/health} e \emph{Service} \code{LoadBalancer}. No fim, espera pelo IP
+  público, grava \code{app\_ip} e \code{app\_port} no inventário e confirma que a API responde.
+\end{itemize}
+O \code{warracker-undeploy.yml} apaga \emph{Services} e \emph{Deployments}, esperando que os pods
+terminem para os discos serem libertados, e só com \code{delete\_data=true}, os PVCs, o \emph{Secret} e a
+\emph{StorageClass}. Como o \emph{Secret} sobrevive a um \emph{undeploy} normal, os dados e os
+\emph{tokens} JWT continuam válidos ao retomar. Com \code{delete\_data=true}, a nova \code{SECRET\_KEY}
+invalida os \emph{tokens} antigos e o teste~5 recebe 401. A solução passou os testes automáticos do
+Checkpoint~2.
+
+Para a Tarefa~2 acrescentámos \emph{roles} e playbooks: o modo otimizado do \code{warracker}, ativado
+com \code{-e warracker\_ha=true} e descrito na Secção~\ref{sec:otim}, o \code{monitoring}, usado pelo
+\code{warracker-monitoring.yml}, e o \code{loadtest}, usado pelo \code{warracker-loadtest.yml} e pelo
+\code{warracker-failover.yml}. O cluster passou de 2 nós \code{e2-small} para 3 nós
+\code{e2-medium}: nos \code{e2-small}, os pods de sistema do GKE deixavam pouco CPU para réplicas
+adicionais.
+
+% =========================================================
+\section{Gargalos e pontos únicos de falha da instalação base}\label{sec:analise}
+\subsection{Gargalos de desempenho}
+\begin{itemize}
+  \item \textbf{CPU do servidor aplicacional (bcrypt)}: O \emph{login} e o registo
+  calculam um \emph{hash} bcrypt, que é CPU puro. Os \emph{workers} gevent só alternam entre pedidos
+  quando há I/O, por isso um \emph{login} bloqueia todos os outros pedidos do mesmo \emph{worker}
+  enquanto o \emph{hash} é calculado, cerca de 0,7\,s por \emph{login} num teste local. Com apenas 2
+  \emph{workers} por pod, alguns \emph{logins} simultâneos chegam para fazer subir a latência de todos os
+  pedidos, mesmo os triviais. Este foi o gargalo dominante nas medições da
+  Secção~\ref{sec:resultados}.
+  \item \textbf{Pool de ligações à BD}: no máximo 4 ligações por \emph{worker}, ou seja 8 por pod, e os pedidos em
+  excesso esperam por uma ligação livre.
+  \item \textbf{Consultas pesadas}: \code{/api/statistics} e a listagem de garantias percorrem todas as
+  garantias do utilizador, com \emph{joins} a \emph{tags}, e crescem com o volume de dados.
+  \item \textbf{Base de dados}: única e partilhada. Na instalação base, o seu CPU, entre 110 e 465
+  millicores, ficou sempre abaixo do da aplicação, que batia no limite de 1~CPU. Não é o primeiro limite,
+  mas passa a ser o seguinte quando a aplicação é replicada, como mostra a Secção~\ref{sec:resultados}.
+  \item \textbf{\emph{Uploads}}: passam pelo Flask e pelo disco, mas são pouco frequentes numa utilização
+  típica.
+\end{itemize}
+
+\subsection{Pontos únicos de falha}
+\begin{itemize}
+  \item \textbf{Réplica única do servidor aplicacional}: se o pod ou o nó falhar, a aplicação fica
+  inacessível até o Kubernetes criar outro pod e este ficar pronto, o que inclui as migrações, o arranque
+  do Gunicorn e a \emph{readiness probe}. Se o pod mudar de nó, o disco RWO dos \emph{uploads} ainda tem de ser
+  desanexado e anexado ao novo nó.
+  \item \textbf{PostgreSQL}: uma só instância. Sem ela, toda a API falha.
+  \item \textbf{Discos persistentes}: cada disco é zonal e não tem cópias de segurança
+  automáticas. Além disso, o cluster é zonal, em \code{us-central1-a}, por isso uma falha da zona afeta tudo.
+  \item \textbf{Agendador}: só existe num \emph{worker} de um pod. Se esse pod falhar, as notificações
+  param até ele voltar, o que não afeta os pedidos dos utilizadores.
+\end{itemize}
+
+% =========================================================
+\section{Otimização: replicação do servidor aplicacional}\label{sec:otim}
+\subsection{Escolha do componente}
+Escolhemos o servidor aplicacional, o pod \code{warracker}, como previsto no Checkpoint~1, por três
+razões. Primeiro, é o gargalo dominante, por causa do CPU e do bcrypt, enquanto a BD fica com folga.
+Segundo, não guarda estado de sessão, o JWT é validado com a \code{SECRET\_KEY} partilhada, logo qualquer
+réplica serve qualquer pedido. Terceiro, é o componente com maior probabilidade de falhar, porque é o que
+mais trabalha, reinicia e é atualizado. Replicar o PostgreSQL exigiria replicação \emph{master-slave} e
+\emph{failover}, por exemplo com um operador, o que é muito mais complexo e não melhoraria o gargalo
+observado.
+
+\subsection{Mecanismos aplicados}
+Ativados com \code{-e warracker\_ha=true} no mesmo \code{warracker-deploy.yml}:
+\begin{itemize}
+  \item \textbf{Várias réplicas e \emph{HorizontalPodAutoscaler}}: 2 a 5 réplicas, com alvo de 70\% do CPU
+  pedido, que é de 250m por réplica, com limite de 1 CPU. Com no máximo 5 réplicas, as ligações à BD
+  ficam em $5 \times 2 \times 4 = 40$, abaixo do \code{max\_connections} do PostgreSQL, que é 100.
+  \item \textbf{Balanceamento}: o \emph{Service} \code{LoadBalancer} já distribui os pedidos pelas réplicas
+  prontas, e a \emph{readiness probe} retira as réplicas que deixam de responder.
+  \item \textbf{Antiafinidade entre nós}: as réplicas são preferencialmente colocadas em nós diferentes,
+  para sobreviverem à falha de um nó.
+  \item \textbf{\emph{PodDisruptionBudget}} com \code{minAvailable: 1}: durante manutenções, como o
+  \emph{drain} ou o \emph{upgrade} dos nós, fica sempre pelo menos uma réplica a servir.
+  \item \textbf{\emph{Rolling updates}} com \code{maxUnavailable: 0} e um \emph{preStop} de 10\,s, para que
+  o pod saia do balanceador antes de o Nginx parar.
+  \item \textbf{\emph{Uploads} partilhados}: o disco do GKE só pode ser montado num nó, porque é
+  \emph{ReadWriteOnce}. Em vez do Filestore, que previmos no Checkpoint~1 mas tem um mínimo de 1\,TiB,
+  cerca de 200\,\$/mês, e exige um \emph{add-on} no cluster, o mesmo disco dos \emph{uploads} passa a ser
+  exportado por um servidor NFS dentro do cluster, e as réplicas montam-no através de um PV/PVC
+  \emph{ReadWriteMany}. Os dados ficam no mesmo PVC nos dois modos, por isso pode mudar-se de modo sem os
+  perder.
+  \item \textbf{Migrações}: o \emph{Deployment} nasce com uma réplica, que aplica as migrações sozinha, e
+  só depois o HPA sobe para 2. Evita-se assim que várias réplicas alterem o esquema em simultâneo.
+\end{itemize}
+Ajustámos também as \emph{probes} nos dois modos: o \emph{timeout} por omissão, de 1\,s, do
+\code{/api/health}, que consulta a BD, fazia com que réplicas saudáveis mas ocupadas fossem retiradas do
+balanceador sob carga, o que concentrava ainda mais a carga nas restantes.
+
+\subsection{Limitações e novos riscos}
+\begin{itemize}
+  \item O servidor NFS é um novo ponto único de falha, mas apenas para os \emph{uploads}, e o disco já o era
+  na instalação base. Para o eliminar seria preciso um serviço gerido como o Filestore ou um
+  \emph{object storage}, o que obrigaria a mudar o código.
+  \item Cada réplica corre o seu agendador. A tabela \code{notification\_log} reduz as repetições, mas a
+  verificação e a inserção não são atómicas, por isso duas réplicas podem enviar a mesma notificação no
+  mesmo minuto. Na nossa instalação não há SMTP configurado, mas numa instalação real seria preciso desativar o
+  agendador em todas as réplicas menos uma, o que a imagem atual não permite sem alterar o código.
+  \item A BD continua a ser um ponto único de falha.
+\end{itemize}
+
+% =========================================================
+\section{Monitorização}\label{sec:mon}
+Usámos o \textbf{Google Cloud Monitoring}, que recebe automaticamente as métricas de sistema do GKE sem
+instalar agentes adicionais. O playbook \code{warracker-monitoring.yml} ativa a API, cria um
+\emph{dashboard} pela API REST do Cloud Monitoring, de forma idempotente, e uma verificação de
+disponibilidade, o \emph{uptime check}, ao \code{/api/health} a cada minuto. O \emph{dashboard} tem:
+\begin{itemize}
+  \item CPU por réplica do Warracker e CPU face ao pedido, que é a métrica que o HPA usa, para ver a saturação
+  e a decisão de escalar;
+  \item número de réplicas do Warracker ao longo do tempo;
+  \item memória por pod, para confirmar que o limite de 768\,MiB não é atingido;
+  \item CPU do PostgreSQL, para verificar se a BD passa a ser o gargalo depois da replicação;
+  \item rede recebida por pod e CPU alocável dos nós, que mostra a capacidade restante do cluster;
+  \item I/O de disco dos nós e reinícios de contentores, que revelam falhas das \emph{probes};
+  \item latência do \emph{uptime check}, uma medida externa da disponibilidade.
+\end{itemize}
+Como o Cloud Monitoring agrega por minuto, durante os testes o playbook de carga também guarda uma amostra
+do \code{kubectl top} a cada 10\,s, o que permite relacionar o CPU de cada pod com cada nível de carga.
+A Figura~\ref{fig:dashboard} mostra o \emph{dashboard} durante os testes de carga: entre as 16h47 e as
+17h06 a instalação otimizada, com 3 réplicas a dividir o CPU, e entre as 17h13 e as 17h36 a instalação base,
+com uma só réplica que tem picos acima de 1~CPU por ser o único pod a receber pedidos. Também se vê o CPU do
+PostgreSQL a crescer muito mais com as réplicas, até 1~CPU, do que na instalação base.
+
+\begin{figure}[h]
+  \centering
+  \includegraphics[width=\linewidth]{img/dashboard1.png}\\[2mm]
+  \includegraphics[width=\linewidth]{img/dashboard2.png}
+  \caption{\emph{Dashboard} ``Warracker - Grupo 48'' no Cloud Monitoring durante os testes de carga:
+  versão otimizada até às 17h06 e versão base a partir das 17h13, em horas UTC.}
+  \label{fig:dashboard}
+\end{figure}
+
+% =========================================================
+\section{Ferramentas de avaliação e testes}\label{sec:testes}
+Usámos o \textbf{Locust}. Os cenários são escritos em Python, o que facilita reproduzir a interação real
+com a API, incluindo JWT e formulários \emph{multipart}. Gera carga com muitos utilizadores concorrentes
+a partir de uma só máquina e exporta CSV com percentis por \emph{endpoint}. A carga é gerada fora do
+cluster, para não competir pelo CPU dos nós com a aplicação.
+
+O utilizador típico, definido no \code{locustfile.py}, entra com a sua conta e espera 1 a 3\,s entre ações. A mistura de
+ações é dominada por leituras: abrir a página e os seus ficheiros estáticos, listar garantias, ver
+estatísticas e \emph{tags}, criar garantias, metade delas com fatura em PDF, descarregar faturas, apagar as
+garantias mais antigas e voltar a fazer \emph{login}. Cada utilizador mantém no máximo 5 garantias, para o
+volume de dados não crescer entre testes. As contas são criadas antes das medições e as estatísticas só contam depois de todos
+os utilizadores estarem ativos.
+
+Fizemos dois tipos de testes, ambos automatizados com Ansible:
+\begin{itemize}
+  \item \textbf{Carga}, com o \code{warracker-loadtest.yml}: 10, 25, 50, 100 e 150 utilizadores
+  simultâneos, 3 minutos cada, nos cenários base e otimizado. Medimos débito, latência mediana e p95, taxa de
+  erros e CPU de cada componente.
+  \item \textbf{Resiliência}, com o \code{warracker-failover.yml}: 50 utilizadores durante 4 minutos. Ao fim de
+  60\,s apaga-se uma réplica do Warracker. Medimos os pedidos falhados e durante quanto tempo há falhas.
+\end{itemize}
+
+% =========================================================
+\section{Resultados experimentais}\label{sec:resultados}
+Os testes correram no GKE, com 3 nós \code{e2-medium} em \code{us-central1-a}, e a carga gerada a partir de
+um portátil em Portugal, por isso a latência inclui cerca de 120\,ms de rede. A Tabela~\ref{tab:carga}
+resume os testes de carga e a Figura~\ref{fig:carga} mostra a evolução com o número de utilizadores.
+
+\begin{table}[H]
+\centering\small
+\begin{tabular}{@{}lrrrrrrr@{}}
+\toprule
+Cenário & Utiliz. & Pedidos/s & Mediana (ms) & p95 (ms) & Falhas (\%) & CPU app (m) & CPU BD (m) \\
+\midrule
+base & 10 & 5,9 & 270 & 510 & 0,00 & 358 & 110 \\
+base & 50 & 25,4 & 280 & 1\,300 & 0,00 & 589 & 465 \\
+base & 100 & 33,1 & 550 & 5\,300 & 0,41 & 772 & 402 \\
+base & 150 & 25,8 & 1\,700 & 21\,000 & 2,67 & 748 & 250 \\
+\midrule
+otimizada & 10 & 6,2 & 200 & 420 & 0,00 & 485 & 74 \\
+otimizada & 50 & 30,4 & 210 & 530 & 0,00 & 622 & 340 \\
+otimizada & 100 & 50,7 & 280 & 2\,000 & 0,00 & 1\,155 & 733 \\
+otimizada & 150 & 43,5 & 960 & 7\,200 & 0,00 & 1\,175 & 759 \\
+\bottomrule
+\end{tabular}
+\caption{Resultados dos testes de carga, com 3 minutos por nível. O CPU é a média, somando as réplicas. Os níveis
+de 25 utilizadores estão em \code{results/loadtest/summary.md}.}
+\label{tab:carga}
+\end{table}
+
+\begin{figure}[H]
+  \centering
+  \begin{subfigure}{0.49\linewidth}\includegraphics[width=\linewidth]{img/throughput.png}\caption{Débito}\end{subfigure}
+  \begin{subfigure}{0.49\linewidth}\includegraphics[width=\linewidth]{img/latency_p95.png}\caption{Latência p95}\end{subfigure}
+  \begin{subfigure}{0.49\linewidth}\includegraphics[width=\linewidth]{img/cpu_app.png}\caption{CPU do Warracker}\end{subfigure}
+  \begin{subfigure}{0.49\linewidth}\includegraphics[width=\linewidth]{img/cpu_db.png}\caption{CPU do PostgreSQL}\end{subfigure}
+  \caption{Instalação base \emph{vs.} otimizada, chamada \emph{ha} nos gráficos, para um número crescente de utilizadores.}
+  \label{fig:carga}
+\end{figure}
+
+\textbf{Instalação base, questão 1b.} O débito cresce linearmente até cerca de 50 utilizadores e
+satura em cerca de 33 pedidos/s com 100 utilizadores. A partir daí, o CPU do pod do Warracker está no
+limite de 1~CPU, com picos de 978 millicores. A latência p95 dispara para 5,3\,s com 100 utilizadores e
+21\,s com 150, o débito \emph{desce} e aparecem erros 500 e 401, por \emph{timeouts} e por ligações à BD
+esgotadas. O
+\emph{login} é sempre o pedido mais lento: o seu p95 já é de 3,8\,s com apenas 10 utilizadores, o que
+confirma o efeito do bcrypt a bloquear os \emph{workers} gevent. Com o CPU da aplicação saturado, a BD
+fica com folga e chega a gastar \emph{menos} CPU com 150 utilizadores do que com 50, porque recebe menos
+pedidos.
+
+\textbf{Instalação otimizada, questão 2b.} Com as réplicas, o débito máximo sobe 53\%, de 33,1 para
+50,7 pedidos/s, a latência p95 com 50 utilizadores desce de 1,3\,s para 0,53\,s e com 100 utilizadores
+de 5,3\,s para 2,0\,s, e não há falhas em nenhum nível. O p95 do \emph{login} com 10 utilizadores desce
+de 3,8\,s para 1,4\,s, porque há mais \emph{workers} para repartir o custo do bcrypt. Dois limites
+impediram ganhos maiores:
+\begin{itemize}
+  \item \textbf{Capacidade do cluster}: o HPA pediu 5 réplicas, mas só 3 couberam. As outras ficaram
+  \emph{Pending}, com \code{FailedScheduling: Insufficient cpu}, porque os pods de sistema do GKE ocupam
+  boa parte do CPU alocável dos nós \code{e2-medium}. O \emph{cluster autoscaler} do GKE ou nós maiores
+  resolveriam este limite, com custo.
+  \item \textbf{A BD passa a ser o gargalo seguinte}: o CPU do PostgreSQL sobe de cerca de 400 para 760
+  millicores, perto do que um nó \code{e2-medium} sustenta. Para escalar mais, seria preciso escalar a
+  BD verticalmente ou criar réplicas de leitura, o que exigiria alterar a aplicação para separar leituras de
+  escritas.
+\end{itemize}
+
+\textbf{Resiliência.} No teste de falha, apresentado na Figura~\ref{fig:failover} e na
+Tabela~\ref{tab:failover}, na instalação base a aplicação fica cerca de 45\,s sem responder: o pod novo só arranca depois de o antigo
+largar o disco RWO dos \emph{uploads}, e ainda tem de aplicar as migrações e passar a \emph{readiness
+probe}. Na instalação otimizada, o \emph{Service} deixa de enviar pedidos para a réplica apagada e as
+outras continuam a servir. Só falham 8 pedidos, 0,11\% do total, que são os que estavam em curso nessa réplica.
+
+\begin{table}[H]
+\centering\small
+\begin{tabular}{@{}lrrrr@{}}
+\toprule
+Cenário & Pedidos & Falhas & Falhas (\%) & Duração aproximada das falhas \\
+\midrule
+base & 4\,632 & 164 & 3,54 & $\approx$45\,s \\
+otimizada & 7\,204 & 8 & 0,11 & $\approx$10\,s \\
+\bottomrule
+\end{tabular}
+\caption{Teste de falha: 50 utilizadores durante 4 minutos, uma réplica apagada aos 60\,s.}
+\label{tab:failover}
+\end{table}
+
+\begin{figure}[H]
+  \centering
+  \includegraphics[width=0.62\linewidth]{img/failover.png}
+  \caption{Pedidos e falhas por segundo quando uma réplica do Warracker é apagada, no instante marcado a vermelho.}
+  \label{fig:failover}
+\end{figure}
+
+% =========================================================
+\section{Reflexão final}\label{sec:reflexao}
+\textbf{Desvios face ao plano do Checkpoint~1.} Seguimos o plano, um pod por componente, PVCs,
+\emph{Secrets}, \emph{LoadBalancer}, e a replicação do servidor aplicacional com HPA. Os desvios foram:
+\begin{itemize}
+  \item não usámos um \emph{ConfigMap}: a configuração não sensível é pouca e vai diretamente para as
+  variáveis de ambiente do \emph{Deployment}, a partir do \code{group\_vars};
+  \item para os \emph{uploads} partilhados usámos NFS dentro do cluster em vez do Filestore, por custo;
+  \item o gargalo que previmos como mais provável, o \emph{pool} de ligações à BD, não foi o primeiro a
+  aparecer: foi o CPU do servidor aplicacional, agravado pelo bcrypt a bloquear os \emph{workers} gevent, e
+  depois da replicação o limite passou a ser a capacidade do cluster e o CPU da BD;
+  \item precisámos de uma \emph{StorageClass} própria e de nós maiores, o que não estava previsto.
+\end{itemize}
+
+\textbf{Pontos fortes}: Tudo é reproduzível com playbooks, a instalação nos dois modos, a monitorização,
+os testes de carga e de falha, e a produção dos gráficos. A instalação base passou os testes automáticos e
+os dados sobrevivem a \emph{undeploy}/\emph{deploy} nos dois modos.
+
+\textbf{Pontos a melhorar}: A BD continua a ser um ponto único de falha. Um operador como o CloudNativePG
+permitiria ter réplicas com \emph{failover}. O servidor NFS também é um ponto único de falha, o cluster
+é zonal e o agendador duplicado só se resolve alterando a imagem. Os testes foram feitos a partir de uma única máquina
+cliente, fora da região do cluster, o que soma a latência da rede a todos os pedidos.
+
+\end{document}

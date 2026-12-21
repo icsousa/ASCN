@@ -1,0 +1,119 @@
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: warracker-deployment
+  namespace: "{{ namespace }}"
+  labels:
+    app: warracker
+    tier: webserver
+spec:
+{% if not warracker_ha | bool %}
+  replicas: {{ warracker_replicas }}
+{% endif %}
+  # Modo HA: sem "replicas"; o Deployment nasce com 1 pod (que aplica as migrações
+  # da BD sozinho) e é o HorizontalPodAutoscaler que decide o número de réplicas.
+  selector:
+    matchLabels:
+      app: warracker
+  strategy:
+{% if warracker_ha | bool %}
+    type: RollingUpdate   # uploads em NFS (RWX): os pods novos sobem antes de os antigos saírem
+    rollingUpdate:
+      maxUnavailable: 0
+      maxSurge: 1
+{% else %}
+    type: Recreate        # o volume de uploads é RWO (só um nó de cada vez)
+{% endif %}
+  template:
+    metadata:
+      labels:
+        app: warracker
+        tier: webserver
+    spec:
+{% if warracker_ha | bool %}
+      # Espalha as réplicas por nós diferentes: a falha de um nó não derruba a aplicação
+      affinity:
+        podAntiAffinity:
+          preferredDuringSchedulingIgnoredDuringExecution:
+          - weight: 100
+            podAffinityTerm:
+              topologyKey: kubernetes.io/hostname
+              labelSelector:
+                matchLabels:
+                  app: warracker
+{% endif %}
+      # Espera pela BD antes de arrancar (substitui o depends_on do docker-compose)
+      initContainers:
+      - name: wait-for-db
+        image: "{{ db_image }}"
+        command: ["sh", "-c", "until pg_isready -h {{ db_host }} -p {{ db_port }}; do echo 'waiting for db'; sleep 2; done"]
+      containers:
+      - name: warracker
+        image: "{{ warracker_image }}:{{ warracker_tag }}"
+        env:
+        - name: DB_HOST
+          value: "{{ db_host }}"
+        - name: DB_PORT
+          value: "{{ db_port }}"
+        - name: DB_NAME
+          value: "{{ db_name }}"
+        - name: DB_USER
+          value: "{{ db_user }}"
+        - name: DB_PASSWORD
+          valueFrom:
+            secretKeyRef:
+              name: warracker-secrets
+              key: db-password
+        - name: SECRET_KEY        # fixa e partilhada: um token emitido por uma réplica vale nas outras
+          valueFrom:
+            secretKeyRef:
+              name: warracker-secrets
+              key: secret-key
+        - name: MAX_UPLOAD_MB
+          value: "{{ max_upload_mb }}"
+        - name: NGINX_MAX_BODY_SIZE_VALUE
+          value: "{{ max_upload_mb }}M"
+        - name: WARRACKER_MEMORY_MODE
+          value: "{{ warracker_memory_mode }}"
+        - name: PYTHONUNBUFFERED
+          value: "1"
+        ports:
+        - containerPort: {{ warracker_port }}
+        # Ao terminar, espera que o pod saia dos endpoints do Service antes de parar o
+        # Nginx, para os pedidos em curso não falharem (rolling updates e scale-down)
+        lifecycle:
+          preStop:
+            exec:
+              command: ["sleep", "10"]
+        # /api/health consulta a BD: sob carga pode demorar mais do que 1 s (o timeout
+        # por omissão), o que tirava réplicas saudáveis do balanceador em cascata.
+        readinessProbe:           # só recebe tráfego quando a API responde
+          httpGet:
+            path: /api/health
+            port: {{ warracker_port }}
+          initialDelaySeconds: 15
+          periodSeconds: 5
+          timeoutSeconds: 5
+          failureThreshold: 3
+        livenessProbe:            # reinicia o contentor se deixar de responder
+          httpGet:
+            path: /api/health
+            port: {{ warracker_port }}
+          initialDelaySeconds: 90
+          periodSeconds: 15
+          timeoutSeconds: 10
+          failureThreshold: 4
+        resources:                # o request é a base do autoscaler (Tarefa 2)
+          requests:
+            cpu: {{ warracker_cpu_request }}
+            memory: {{ warracker_mem_request }}
+          limits:
+            cpu: "{{ warracker_cpu_limit }}"
+            memory: {{ warracker_mem_limit }}
+        volumeMounts:
+        - name: uploads
+          mountPath: /data/uploads
+      volumes:
+      - name: uploads
+        persistentVolumeClaim:
+          claimName: "{{ uploads_shared_pvc_name if warracker_ha | bool else uploads_pvc_name }}"

@@ -1,0 +1,87 @@
+---
+- name: Refresh inventory
+  ansible.builtin.meta: refresh_inventory
+
+- name: Task 0 - Check access to App (GET /api/health should return 200)
+  ansible.builtin.uri:
+    url: "http://{{ app_ip }}:{{ app_port }}/api/health"
+    method: GET
+    status_code: 200
+  register: result
+  until: result.status == 200
+  retries: 10
+  delay: 20
+  tags: ["test_account_creation"]
+
+# The first account registered in Warracker automatically becomes the admin
+# (and owner) of the installation.
+- name: Task 1 - Register user
+  ansible.builtin.uri:
+    url: "http://{{ app_ip }}:{{ app_port }}/api/auth/register"
+    method: POST
+    headers:
+      Content-Type: "application/json"
+      Origin: "http://{{ app_ip }}:{{ app_port }}"
+    body:
+      username: "{{ app_admin }}"
+      email: "{{ app_admin_email }}"
+      password: "{{ app_admin_password }}"
+    body_format: json
+    status_code: 201
+    return_content: true
+  register: register_user_response
+
+- name: Show API response
+  ansible.builtin.debug:
+    var: register_user_response.json
+
+- name: Task 2 - Login
+  ansible.builtin.uri:
+    url: "http://{{ app_ip }}:{{ app_port }}/api/auth/login"
+    method: POST
+    headers:
+      Accept: "application/json"
+      Content-Type: "application/json"
+      Origin: "http://{{ app_ip }}:{{ app_port }}"
+    body:
+      username: "{{ app_admin }}"
+      password: "{{ app_admin_password }}"
+    body_format: json
+    return_content: true
+    status_code: 200
+  register: login_response
+
+- name: Debug login response
+  ansible.builtin.debug:
+    var: login_response.json
+
+# Both /api/auth/register and /api/auth/login answer with the JWT in `token`.
+- name: Extract the access token from the login response
+  ansible.builtin.set_fact:
+    access_token: "{{ login_response.json.token }}"
+
+- name: Show extracted access token
+  ansible.builtin.debug:
+    var: access_token
+
+- name: Task 3 - Check that the token is accepted
+  ansible.builtin.uri:
+    url: "http://{{ app_ip }}:{{ app_port }}/api/auth/user"
+    method: GET
+    headers:
+      Authorization: "Bearer {{ access_token }}"
+      Accept: "application/json"
+    return_content: true
+    status_code: 200
+  register: me_response
+
+- name: Show user information
+  ansible.builtin.debug:
+    var: me_response.json
+
+- name: Update access token in inventory
+  ansible.builtin.lineinfile:
+    path: inventory/gcp.yml
+    regexp: '^(\s*)app_admin_token:.*$'
+    line: '\1app_admin_token: "{{ access_token }}"'
+    backrefs: true

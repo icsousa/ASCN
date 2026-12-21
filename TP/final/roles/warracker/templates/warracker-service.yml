@@ -1,0 +1,16 @@
+apiVersion: v1
+kind: Service
+metadata:
+  name: warracker-service
+  namespace: "{{ namespace }}"
+  labels:
+    app: warracker
+    tier: webserver
+spec:
+  # LoadBalancer: no GKE cria um IP público (balanceador da Google Cloud)
+  type: LoadBalancer
+  selector:
+    app: warracker
+  ports:
+  - port: {{ warracker_service_port }}
+    targetPort: {{ warracker_port }}

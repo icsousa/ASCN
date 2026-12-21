@@ -1,0 +1,34 @@
+---
+all:
+  vars:
+    # GKE cluster variables
+    gcp_project: ascn-514915 # ID of GCP Project
+    gcp_auth_kind: serviceaccount # Do not change
+    gcp_cred_file: /home/vagrant/gcp/key.json # Path to service account keys (json file downloaded from GCP)
+
+    gcp_zone: us-central1-a
+    gcp_image_type: ubuntu_containerd
+    gcp_machine_type: e2-medium # e2-small deixava pouco CPU livre para as réplicas (Tarefa 2)
+    gcp_disk_size_gb: 100 # Can be changed if necessary
+    gcp_initial_node_count: 3 # 3 nós: réplicas do Warracker em nós diferentes (Tarefa 2)
+
+    # BEGIN Test variables (DO NOT CHANGE)
+    # User registered through the API by roles/test_warracker/account_setup.
+    # The first account created in Warracker automatically becomes the admin.
+    app_admin: adminX
+    app_admin_email: adminX@ascn.uminho.pt
+    app_admin_password: adminX1234
+    app_product_name: "ASCN Laptop"
+    app_purchase_date: "2026-01-15"
+    app_warranty_years: 3
+    app_admin_token: <APP_ADMIN_TOKEN>
+    app_warranty_id: <APP_WARRANTY_ID>
+    # END Test variables (DO NOT CHANGE)
+
+    # App variables
+    app_ip: <APP_SERVICE_IP>
+    app_port: <APP_PORT>
+
+    # Additional variables
+    # app_ip/app_port are rewritten automatically by warracker-deploy.yml.
+    # The remaining app settings live in group_vars/all.yml.

@@ -1,0 +1,37 @@
+# PV + PVC ReadWriteMany apontados para o servidor NFS.
+# O kubelet monta o NFS a partir do nó, onde o DNS do cluster não resolve,
+# por isso o PV usa o IP (ClusterIP) do Service, lido pelo Ansible.
+apiVersion: v1
+kind: PersistentVolume
+metadata:
+  name: "{{ uploads_shared_pv_name }}"
+  labels:
+    app: warracker
+    tier: storage
+spec:
+  capacity:
+    storage: "{{ uploads_storage }}"
+  accessModes:
+  - ReadWriteMany
+  persistentVolumeReclaimPolicy: Retain   # os dados vivem no disco do servidor NFS
+  storageClassName: ""
+  nfs:
+    server: "{{ nfs_cluster_ip }}"
+    path: /
+---
+apiVersion: v1
+kind: PersistentVolumeClaim
+metadata:
+  name: "{{ uploads_shared_pvc_name }}"
+  namespace: "{{ namespace }}"
+  labels:
+    app: warracker
+    tier: storage
+spec:
+  accessModes:
+  - ReadWriteMany
+  storageClassName: ""
+  volumeName: "{{ uploads_shared_pv_name }}"
+  resources:
+    requests:
+      storage: "{{ uploads_storage }}"

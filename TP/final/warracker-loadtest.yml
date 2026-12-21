@@ -1,0 +1,11 @@
+---
+# Playbook de testes de carga (Tarefa 2). Gera carga com o Locust para vários números
+# de utilizadores e guarda os resultados em results/loadtest/<cenário>/.
+#   ansible-playbook -i inventory/gcp.yml warracker-loadtest.yml                  # cenário base
+#   ansible-playbook -i inventory/gcp.yml warracker-loadtest.yml -e warracker_ha=true
+# Opções: -e '{"loadtest_users": [10, 50]}' -e loadtest_duration=120 -e loadtest_label=outro
+- name: Load test Warracker
+  hosts: localhost
+  gather_facts: false
+  roles:
+    - role: loadtest

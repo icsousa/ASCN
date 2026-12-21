@@ -1,0 +1,95 @@
+---
+# Monitorização com o Google Cloud Monitoring (Tarefa 2).
+# O GKE já envia as métricas de sistema (CPU, memória, rede, disco, reinícios) para o
+# Cloud Monitoring; este role cria o dashboard com as vistas que usamos nos testes
+# e uma verificação de disponibilidade (uptime check) ao /api/health.
+- name: Enable the Cloud Monitoring API
+  ansible.builtin.command: >-
+    gcloud services enable monitoring.googleapis.com --project={{ gcp_project }}
+  changed_when: false
+
+- name: Get an access token from gcloud
+  ansible.builtin.command: gcloud auth print-access-token
+  register: gcloud_token
+  changed_when: false
+  no_log: true
+
+- name: Set the Monitoring API headers
+  ansible.builtin.set_fact:
+    monitoring_headers:
+      Authorization: "Bearer {{ gcloud_token.stdout }}"
+      Content-Type: application/json
+      x-goog-user-project: "{{ gcp_project }}"
+  no_log: true
+
+# ---------- Dashboard ----------
+- name: List the existing dashboards
+  ansible.builtin.uri:
+    url: "https://monitoring.googleapis.com/v1/projects/{{ gcp_project }}/dashboards?pageSize=1000"
+    headers: "{{ monitoring_headers }}"
+  register: dashboards
+
+# Recria em vez de atualizar: é idempotente e não precisa do etag
+- name: Delete the previous version of the dashboard
+  ansible.builtin.uri:
+    url: "https://monitoring.googleapis.com/v1/{{ item.name }}"
+    method: DELETE
+    headers: "{{ monitoring_headers }}"
+  loop: "{{ dashboards.json.dashboards | default([]) | selectattr('displayName', 'equalto', monitoring_dashboard_name) | list }}"
+  loop_control:
+    label: "{{ item.name }}"
+
+- name: Create the Warracker dashboard
+  ansible.builtin.uri:
+    url: "https://monitoring.googleapis.com/v1/projects/{{ gcp_project }}/dashboards"
+    method: POST
+    headers: "{{ monitoring_headers }}"
+    body: "{{ lookup('template', 'dashboard.json.j2') }}"
+    body_format: json
+  register: dashboard
+
+# ---------- Uptime check ----------
+- name: Refresh inventory (app_ip written by the deploy)
+  ansible.builtin.meta: refresh_inventory
+
+- name: List the existing uptime checks
+  ansible.builtin.uri:
+    url: "https://monitoring.googleapis.com/v3/projects/{{ gcp_project }}/uptimeCheckConfigs?pageSize=100"
+    headers: "{{ monitoring_headers }}"
+  register: uptime_checks
+
+# O IP do LoadBalancer muda a cada instalação limpa: apaga a verificação antiga
+- name: Delete the previous uptime check
+  ansible.builtin.uri:
+    url: "https://monitoring.googleapis.com/v3/{{ item.name }}"
+    method: DELETE
+    headers: "{{ monitoring_headers }}"
+  loop: "{{ uptime_checks.json.uptimeCheckConfigs | default([]) | selectattr('displayName', 'equalto', monitoring_uptime_name) | list }}"
+  loop_control:
+    label: "{{ item.name }}"
+
+- name: Create the uptime check for /api/health
+  ansible.builtin.uri:
+    url: "https://monitoring.googleapis.com/v3/projects/{{ gcp_project }}/uptimeCheckConfigs"
+    method: POST
+    headers: "{{ monitoring_headers }}"
+    body:
+      displayName: "{{ monitoring_uptime_name }}"
+      monitoredResource:
+        type: uptime_url
+        labels:
+          project_id: "{{ gcp_project }}"
+          host: "{{ app_ip }}"
+      httpCheck:
+        path: /api/health
+        port: "{{ app_port | int }}"
+        requestMethod: GET
+      period: 60s
+      timeout: 10s
+    body_format: json
+  when: app_ip is defined and app_ip is match('^[0-9.]+$')
+
+- name: Show where to find the dashboard
+  ansible.builtin.debug:
+    msg: >-
+      Dashboard: https://console.cloud.google.com/monitoring/dashboards/builder/{{ dashboard.json.name | basename }}?project={{ gcp_project }}

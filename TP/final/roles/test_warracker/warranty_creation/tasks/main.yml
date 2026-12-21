@@ -1,0 +1,71 @@
+---
+- name: Refresh inventory
+  ansible.builtin.meta: refresh_inventory
+
+- name: Task 0 - Check access to App (GET /api/health should return 200)
+  ansible.builtin.uri:
+    url: "http://{{ app_ip }}:{{ app_port }}/api/health"
+    method: GET
+    status_code: 200
+  register: result
+  until: result.status == 200
+  retries: 6
+  delay: 30
+  tags: ["test_warranty_creation"]
+
+# POST /api/warranties reads its fields from a multipart form (the same request
+# also carries the optional invoice/manual/photo uploads).
+- name: Task 1 - Add a new warranty
+  ansible.builtin.uri:
+    url: "http://{{ app_ip }}:{{ app_port }}/api/warranties"
+    method: POST
+    headers:
+      Authorization: "Bearer {{ app_admin_token }}"
+    body_format: form-multipart
+    body:
+      product_name: "{{ app_product_name }}"
+      purchase_date: "{{ app_purchase_date }}"
+      warranty_duration_years: "{{ app_warranty_years | string }}"
+    status_code: 201
+    return_content: true
+  register: add_warranty_response
+
+- name: Show API response
+  ansible.builtin.debug:
+    var: add_warranty_response.json
+
+- name: Save warranty ID in a variable
+  ansible.builtin.set_fact:
+    warranty_id: "{{ add_warranty_response.json.id }}"
+
+- name: Show warranty ID
+  ansible.builtin.debug:
+    var: warranty_id
+
+- name: Update warranty_id in inventory
+  ansible.builtin.lineinfile:
+    path: inventory/gcp.yml
+    regexp: '^(\s*)app_warranty_id:.*$'
+    line: '\1app_warranty_id: "{{ warranty_id }}"'
+    backrefs: true
+
+- name: Task 2 - Get the warranties of the user
+  ansible.builtin.uri:
+    url: "http://{{ app_ip }}:{{ app_port }}/api/warranties"
+    method: GET
+    headers:
+      Authorization: "Bearer {{ app_admin_token }}"
+      Accept: "application/json"
+    return_content: true
+    status_code: 200
+  register: get_warranties_response
+
+- name: Show warranty information
+  ansible.builtin.debug:
+    var: get_warranties_response.json
+
+- name: Check that the new warranty is listed
+  ansible.builtin.assert:
+    that:
+      - get_warranties_response.json | selectattr('id', 'equalto', warranty_id | int) | list | length == 1
+    fail_msg: "Warranty {{ warranty_id }} was not returned by GET /api/warranties"

@@ -1,0 +1,14 @@
+---
+# Playbook to deploy Warracker and its components
+# Funciona tanto para uma instalação nova como para retomar uma instalação
+# anterior cujos dados (PVCs e Secret) não foram apagados.
+- name: Deploy Warracker on GKE
+  hosts: localhost
+  gather_facts: false
+  roles:
+    - role: storage
+      tags: ["storage"]
+    - role: postgres
+      tags: ["postgres"]
+    - role: warracker
+      tags: ["warracker"]

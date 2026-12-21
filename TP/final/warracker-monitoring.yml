@@ -1,0 +1,9 @@
+---
+# Playbook to set up monitoring (Tarefa 2): dashboard do Cloud Monitoring + uptime check.
+# Correr depois do warracker-deploy.yml:
+#   ansible-playbook -i inventory/gcp.yml warracker-monitoring.yml
+- name: Set up Google Cloud Monitoring for Warracker
+  hosts: localhost
+  gather_facts: false
+  roles:
+    - role: monitoring

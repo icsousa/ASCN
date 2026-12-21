@@ -1,0 +1,12 @@
+Method,Name,Error,Occurrences
+POST,/api/auth/login,HTTPError('500 Server Error: INTERNAL SERVER ERROR for url: /api/auth/login'),52
+POST,/api/warranties [POST+pdf],HTTPError('500 Server Error: INTERNAL SERVER ERROR for url: /api/warranties [POST+pdf]'),5
+GET,/api/warranties [GET],HTTPError('500 Server Error: INTERNAL SERVER ERROR for url: /api/warranties [GET]'),12
+GET,/api/warranties [GET],HTTPError('401 Client Error: UNAUTHORIZED for url: /api/warranties [GET]'),9
+POST,/api/warranties [POST],HTTPError('500 Server Error: INTERNAL SERVER ERROR for url: /api/warranties [POST]'),5
+GET,/api/statistics,HTTPError('401 Client Error: UNAUTHORIZED for url: /api/statistics'),3
+POST,/api/auth/register,HTTPError('500 Server Error: INTERNAL SERVER ERROR for url: /api/auth/register'),10
+GET,/api/tags,HTTPError('500 Server Error: INTERNAL SERVER ERROR for url: /api/tags'),8
+GET,/api/statistics,HTTPError('500 Server Error: INTERNAL SERVER ERROR for url: /api/statistics'),8
+POST,/api/warranties [POST],HTTPError('401 Client Error: UNAUTHORIZED for url: /api/warranties [POST]'),1
+GET,/api/tags,HTTPError('401 Client Error: UNAUTHORIZED for url: /api/tags'),1

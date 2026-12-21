@@ -1,0 +1,82 @@
+---
+# Teste de resiliência: carga constante e, a meio, apaga-se uma réplica do Warracker
+# (simula a falha de um pod). Mede-se quantos pedidos falham e durante quanto tempo.
+- name: Refresh inventory (app_ip written by the deploy)
+  ansible.builtin.meta: refresh_inventory
+
+- name: Install Locust and matplotlib in a virtualenv
+  ansible.builtin.pip:
+    name: ["locust==2.32.4", "matplotlib"]
+    virtualenv: "{{ loadtest_venv }}"
+    virtualenv_command: python3 -m venv
+
+- name: Create the results directory
+  ansible.builtin.file:
+    path: "{{ failover_results }}"
+    state: directory
+    mode: "0755"
+
+- name: Create the test accounts before measuring
+  ansible.builtin.command: >-
+    {{ loadtest_venv }}/bin/python {{ role_path }}/files/create_accounts.py
+    http://{{ app_ip }}:{{ app_port }} {{ failover_users }} 1
+  changed_when: true
+
+- name: Start Locust with a constant load
+  ansible.builtin.command: >-
+    {{ loadtest_venv }}/bin/locust -f {{ role_path }}/files/locustfile.py --headless
+    -H http://{{ app_ip }}:{{ app_port }}
+    -u {{ failover_users }} -r {{ loadtest_spawn_rate }} -t {{ failover_duration }}s
+    --csv {{ failover_results }}/{{ loadtest_label }} --csv-full-history
+    --only-summary --exit-code-on-error 0
+  async: "{{ failover_duration | int + 120 }}"
+  poll: 0
+  register: locust_job
+  changed_when: true
+
+- name: Let the load stabilise
+  ansible.builtin.pause:
+    seconds: "{{ failover_kill_after }}"
+
+- name: Find the Warracker pods
+  kubernetes.core.k8s_info:
+    kind: Pod
+    namespace: "{{ namespace }}"
+    label_selectors:
+      - app=warracker
+    field_selectors:
+      - status.phase=Running
+  register: app_pods
+
+- name: Record the failure instant
+  ansible.builtin.copy:
+    dest: "{{ failover_results }}/{{ loadtest_label }}_events.csv"
+    content: |
+      epoch,event
+      {{ now(utc=true).timestamp() | int }},apagado {{ app_pods.resources[0].metadata.name }}
+    mode: "0644"
+
+- name: Delete one Warracker replica (simulated failure)
+  kubernetes.core.k8s:
+    state: absent
+    kind: Pod
+    namespace: "{{ namespace }}"
+    name: "{{ app_pods.resources[0].metadata.name }}"
+    wait: false
+
+- name: Wait for Locust to finish
+  ansible.builtin.async_status:
+    jid: "{{ locust_job.ansible_job_id }}"
+  register: locust_result
+  until: locust_result.finished
+  retries: "{{ ((failover_duration | int) // 10) + 20 }}"
+  delay: 10
+
+- name: Draw the timeline (all scenarios in the results directory)
+  ansible.builtin.command: >-
+    {{ loadtest_venv }}/bin/python {{ role_path }}/files/plot_results.py failover {{ failover_results }}
+  changed_when: true
+
+- name: Show where the results are
+  ansible.builtin.debug:
+    msg: "Resultados em {{ failover_results }} (failover.png e summary.md)"

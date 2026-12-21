@@ -1,0 +1,7 @@
+Method,Name,Error,Occurrences
+POST,/api/auth/login,HTTPError('502 Server Error: Bad Gateway for url: /api/auth/login'),1
+GET,/api/statistics,HTTPError('502 Server Error: Bad Gateway for url: /api/statistics'),2
+GET,/api/tags,HTTPError('502 Server Error: Bad Gateway for url: /api/tags'),1
+GET,/api/statistics,HTTPError('500 Server Error: INTERNAL SERVER ERROR for url: /api/statistics'),1
+GET,/api/tags,RemoteDisconnected('Remote end closed connection without response'),1
+GET,/api/warranties [GET],HTTPError('502 Server Error: Bad Gateway for url: /api/warranties [GET]'),2

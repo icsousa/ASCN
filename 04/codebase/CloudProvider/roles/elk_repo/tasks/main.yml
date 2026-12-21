@@ -1,0 +1,49 @@
+- name: Enable NTP sync (systemd-timesyncd)
+  become: true
+  ansible.builtin.command: timedatectl set-ntp true
+  changed_when: false
+
+- name: Wait for clock to be synchronized
+  become: true
+  ansible.builtin.command: timedatectl show -p NTPSynchronized --value
+  register: ntp_sync
+  until: ntp_sync.stdout == "yes"
+  retries: 12
+  delay: 5
+  changed_when: false
+  failed_when: false
+
+- name: Block for adding Elasticsearch repository
+  block:
+    - name: Download Elasticsearch GPG key
+      become: true
+      ansible.builtin.get_url:
+        url: https://artifacts.elastic.co/GPG-KEY-elasticsearch
+        dest: /tmp/elasticsearch-key.gpg
+        mode: '0644'
+
+    - name: Add GPG key to keyring
+      become: true
+      ansible.builtin.command:
+        cmd: gpg --dearmor --yes -o /usr/share/keyrings/elasticsearch-keyring.gpg /tmp/elasticsearch-key.gpg
+      changed_when: false
+
+    - name: Install apt-transport-https package
+      ansible.builtin.apt:
+        name: apt-transport-https
+        state: present
+        update_cache: true
+      become: true
+
+    - name: Add Elasticsearch repository to sources list
+      ansible.builtin.lineinfile:
+        path: /etc/apt/sources.list.d/elastic-8.x.list
+        line: "deb [signed-by=/usr/share/keyrings/elasticsearch-keyring.gpg] https://artifacts.elastic.co/packages/8.x/apt stable main"
+        create: true
+        mode: '0644'
+      become: true
+
+    - name: Update APT cache
+      ansible.builtin.apt:
+        update_cache: true
+      become: true

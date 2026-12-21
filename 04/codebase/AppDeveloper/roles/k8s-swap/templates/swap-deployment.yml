@@ -1,0 +1,34 @@
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: swap
+  labels:
+    app: swap
+  namespace: default
+spec:
+  replicas: 1
+  selector:
+    matchLabels:
+      app: swap
+  template:
+    metadata:
+      labels:
+        app: swap
+    spec:
+      containers:
+      - name: swap
+        image: "{{ swap_image }}"
+        env:
+        - name: DB_HOST
+          value: "{{ db_host }}"
+        - name: DB_DATABASE
+          value: "{{ db_name }}"
+        - name: DB_USERNAME
+          value: "{{ db_username }}"
+        - name: DB_PASSWORD
+          value: "{{ db_password }}"
+        # The start script runs `php artisan db:seed` (after the migrations) when SEED=true
+        - name: SEED
+          value: "{{ 'true' if (seed_db | default(false) | bool) else 'false' }}"
+        ports:
+        - containerPort: 8000

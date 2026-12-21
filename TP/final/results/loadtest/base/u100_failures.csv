@@ -1,0 +1,7 @@
+Method,Name,Error,Occurrences
+POST,/api/auth/login,HTTPError('500 Server Error: INTERNAL SERVER ERROR for url: /api/auth/login'),14
+POST,/api/warranties [POST+pdf],HTTPError('500 Server Error: INTERNAL SERVER ERROR for url: /api/warranties [POST+pdf]'),1
+GET,/api/warranties [GET],HTTPError('500 Server Error: INTERNAL SERVER ERROR for url: /api/warranties [GET]'),5
+POST,/api/warranties [POST],HTTPError('500 Server Error: INTERNAL SERVER ERROR for url: /api/warranties [POST]'),1
+GET,/api/tags,HTTPError('500 Server Error: INTERNAL SERVER ERROR for url: /api/tags'),1
+GET,/api/statistics,HTTPError('500 Server Error: INTERNAL SERVER ERROR for url: /api/statistics'),1

@@ -1,0 +1,45 @@
+---
+# Testes de carga com o Locust (Tarefa 2). A carga é gerada na máquina de controlo,
+# fora do cluster, para não competir pelo CPU dos nós com a aplicação.
+- name: Refresh inventory (app_ip written by the deploy)
+  ansible.builtin.meta: refresh_inventory
+
+- name: Check that Warracker is up before the test
+  ansible.builtin.uri:
+    url: "http://{{ app_ip }}:{{ app_port }}/api/health"
+    status_code: 200
+
+- name: Install Locust and matplotlib in a virtualenv
+  ansible.builtin.pip:
+    name: ["locust==2.32.4", "matplotlib"]
+    virtualenv: "{{ loadtest_venv }}"
+    virtualenv_command: python3 -m venv
+
+- name: Create the results directory
+  ansible.builtin.file:
+    path: "{{ loadtest_results }}/{{ loadtest_label }}"
+    state: directory
+    mode: "0755"
+
+# O registo usa bcrypt e é muito pesado: as contas são criadas antes das medições
+# (409 = já existe, de um teste anterior)
+- name: Create the test accounts before measuring
+  ansible.builtin.command: >-
+    {{ loadtest_venv }}/bin/python {{ role_path }}/files/create_accounts.py
+    http://{{ app_ip }}:{{ app_port }} {{ loadtest_users | max }} {{ loadtest_processes }}
+  changed_when: true
+
+- name: Run one load level per number of users
+  ansible.builtin.include_tasks: level.yml
+  loop: "{{ loadtest_users }}"
+  loop_control:
+    loop_var: users
+
+- name: Draw the charts (all scenarios found in the results directory)
+  ansible.builtin.command: >-
+    {{ loadtest_venv }}/bin/python {{ role_path }}/files/plot_results.py loadtest {{ loadtest_results }}
+  changed_when: true
+
+- name: Show where the results are
+  ansible.builtin.debug:
+    msg: "Resultados em {{ loadtest_results }} (CSV do Locust, amostras do cluster e gráficos PNG)"

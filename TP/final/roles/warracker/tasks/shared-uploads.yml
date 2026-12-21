@@ -1,0 +1,33 @@
+---
+# Servidor NFS + PV/PVC ReadWriteMany para os uploads (só no modo HA)
+- name: Create the NFS server that exports the uploads disk
+  kubernetes.core.k8s:
+    state: present
+    definition: "{{ lookup('template', 'nfs-server.yml') | from_yaml_all | list }}"
+
+- name: Wait until the NFS server is ready
+  kubernetes.core.k8s_info:
+    kind: Pod
+    namespace: "{{ namespace }}"
+    label_selectors:
+      - "app={{ nfs_service }}"
+    wait: true
+    wait_condition:
+      type: Ready
+      status: "True"
+    wait_sleep: 5
+    wait_timeout: 300
+
+- name: Read the ClusterIP of the NFS Service
+  kubernetes.core.k8s_info:
+    kind: Service
+    name: "{{ nfs_service }}"
+    namespace: "{{ namespace }}"
+  register: nfs_svc
+
+- name: Create the ReadWriteMany PV and PVC for the uploads
+  kubernetes.core.k8s:
+    state: present
+    definition: "{{ lookup('template', 'uploads-shared.yml') | from_yaml_all | list }}"
+  vars:
+    nfs_cluster_ip: "{{ nfs_svc.resources[0].spec.clusterIP }}"

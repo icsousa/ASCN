@@ -1,0 +1,7 @@
+# Credenciais: nunca no repositório
+*.json
+!roles/monitoring/templates/*.json*
+.vault_pass
+
+# Vagrant
+.vagrant/

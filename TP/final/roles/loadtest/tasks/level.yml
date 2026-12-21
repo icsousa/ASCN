@@ -1,0 +1,33 @@
+---
+- name: "[{{ users }} users] Start sampling the cluster"
+  ansible.builtin.command: >-
+    {{ role_path }}/files/sample_cluster.sh
+    {{ loadtest_results }}/{{ loadtest_label }}/u{{ users }}_cluster.csv
+    {{ loadtest_duration | int + 10 }} {{ loadtest_sample_interval }} {{ namespace }}
+  async: "{{ loadtest_duration | int + 120 }}"
+  poll: 0
+  register: sampler
+  changed_when: false
+
+- name: "[{{ users }} users] Run Locust for {{ loadtest_duration }} s"
+  ansible.builtin.command: >-
+    {{ loadtest_venv }}/bin/locust -f {{ role_path }}/files/locustfile.py --headless
+    -H http://{{ app_ip }}:{{ app_port }}
+    -u {{ users }} -r {{ loadtest_spawn_rate }} -t {{ loadtest_duration }}s
+    --processes {{ loadtest_processes }}
+    --csv {{ loadtest_results }}/{{ loadtest_label }}/u{{ users }} --csv-full-history
+    --html {{ loadtest_results }}/{{ loadtest_label }}/u{{ users }}.html
+    --reset-stats --only-summary --exit-code-on-error 0
+  changed_when: true
+
+- name: "[{{ users }} users] Wait for the sampler"
+  ansible.builtin.async_status:
+    jid: "{{ sampler.ansible_job_id }}"
+  register: sampler_job
+  until: sampler_job.finished
+  retries: 30
+  delay: 5
+
+- name: Pause before the next level
+  ansible.builtin.pause:
+    seconds: "{{ loadtest_pause }}"

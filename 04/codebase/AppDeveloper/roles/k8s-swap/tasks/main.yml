@@ -1,0 +1,31 @@
+- name: Create a Deployment for swap
+  kubernetes.core.k8s:
+    state: present
+    template: 'swap-deployment.yml'
+    wait: true
+    wait_timeout: 180
+
+- name: Create a service for exposing Swap
+  kubernetes.core.k8s:
+    state: present
+    template: 'swap-service.yml'
+
+- name: Get Swap pod
+  kubernetes.core.k8s_info:
+    kind: Pod
+    namespace: default
+    label_selectors:
+      - app=swap
+    field_selectors:
+      - status.phase=Running
+  register: swap_pods
+
+- name: Check that Swap answers on localhost inside the pod
+  kubernetes.core.k8s_exec:
+    namespace: default
+    pod: "{{ swap_pods.resources[0].metadata.name }}"
+    command: curl -f -L -o /dev/null -w "%{http_code}" http://localhost:8000
+  register: swap_curl
+  until: swap_curl.rc == 0 and swap_curl.stdout == "200"
+  retries: 20
+  delay: 5

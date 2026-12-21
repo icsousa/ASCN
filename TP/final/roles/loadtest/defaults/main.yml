@@ -1,0 +1,18 @@
+---
+# Níveis de carga (utilizadores simultâneos) e duração de cada nível
+loadtest_users: [10, 25, 50, 100, 150]
+loadtest_duration: 180          # segundos por nível
+loadtest_spawn_rate: 10         # utilizadores novos por segundo
+loadtest_processes: 2           # processos do Locust (1 por CPU da máquina que gera a carga)
+loadtest_pause: 30              # pausa entre níveis (segundos)
+# Etiqueta do cenário: base | ha (ou outra, p.ex. base-performance)
+loadtest_label: "{{ 'ha' if warracker_ha | bool else 'base' }}"
+loadtest_results: "{{ playbook_dir }}/results/loadtest"
+loadtest_venv: "{{ lookup('env', 'HOME') }}/.venvs/locust"
+loadtest_sample_interval: 10    # segundos entre amostras do kubectl top
+
+# Teste de falha (warracker-failover.yml)
+failover_users: 50
+failover_duration: 240
+failover_kill_after: 60         # segundos de carga antes de apagar uma réplica
+failover_results: "{{ playbook_dir }}/results/failover"

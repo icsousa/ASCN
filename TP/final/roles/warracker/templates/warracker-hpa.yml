@@ -1,0 +1,43 @@
+# Escala horizontal do servidor aplicacional em função do CPU (metrics-server do GKE)
+apiVersion: autoscaling/v2
+kind: HorizontalPodAutoscaler
+metadata:
+  name: warracker-hpa
+  namespace: "{{ namespace }}"
+  labels:
+    app: warracker
+spec:
+  scaleTargetRef:
+    apiVersion: apps/v1
+    kind: Deployment
+    name: warracker-deployment
+  minReplicas: {{ warracker_hpa_min }}
+  maxReplicas: {{ warracker_hpa_max }}
+  metrics:
+  - type: Resource
+    resource:
+      name: cpu
+      target:
+        type: Utilization
+        averageUtilization: {{ warracker_hpa_cpu_target }}
+  behavior:
+    scaleUp:
+      stabilizationWindowSeconds: 0
+      policies:
+      - { type: Pods, value: 2, periodSeconds: 30 }
+    scaleDown:
+      stabilizationWindowSeconds: 120   # evita oscilar quando a carga baixa por instantes
+---
+# Numa manutenção (p.ex. upgrade ou drain de um nó) fica sempre pelo menos 1 réplica a servir
+apiVersion: policy/v1
+kind: PodDisruptionBudget
+metadata:
+  name: warracker-pdb
+  namespace: "{{ namespace }}"
+  labels:
+    app: warracker
+spec:
+  minAvailable: 1
+  selector:
+    matchLabels:
+      app: warracker
